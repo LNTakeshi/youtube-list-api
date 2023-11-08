@@ -9,10 +9,8 @@ import (
 	"time"
 	apiusecase "youtubelist/application/usecase/api"
 	webusecase "youtubelist/application/usecase/web"
-	"youtubelist/infra/keystore/secretmanager"
 	"youtubelist/util/gcpconfig"
 
-	"github.com/glassonion1/logz"
 	"github.com/glassonion1/logz/middleware"
 )
 
@@ -23,13 +21,13 @@ func Start() {
 	loc, _ := time.LoadLocation("Asia/Tokyo")
 	time.Local = loc
 
-	secret, err := secretmanager.NewClient(ctx)
-	if err != nil {
-		logz.Errorf(ctx, "%+v", err)
-		return
-	}
+	//secret, err := secretmanager.NewClient(ctx)
+	//if err != nil {
+	//	logz.Errorf(ctx, "%+v", err)
+	//	return
+	//}
 
-	gcpConfig := gcpconfig.LoadGcpConfig(ctx, secret)
+	gcpConfig := gcpconfig.LoadGcpConfig(ctx)
 
 	base := InitUsecaseBase(ctx, gcpConfig)
 

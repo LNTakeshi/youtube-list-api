@@ -23,6 +23,7 @@ type Data struct {
 	End       int    `json:"end"`
 	Deleted   bool   `json:"deleted"`
 	Removable bool   `json:"removable"`
+	IsEndCut  bool   `json:"isEndCut"`
 }
 
 type PrivateInfo struct {
@@ -64,6 +65,7 @@ func NewData(r *http.Request, getList *entity.GetList, uuid string) []Data {
 			End:       v.End,
 			Deleted:   v.Deleted,
 			Removable: getList.IsRemovable(len(res), uuid),
+			IsEndCut:  v.IsEndCut,
 		})
 	}
 	return res

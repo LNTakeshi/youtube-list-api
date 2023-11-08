@@ -85,6 +85,10 @@ const Home = () => {
               URLを隠すチェックボックスの追加
             </div>
             <div>2.2.0: TwitterAPI対応 SoundCloud再対応</div>
+            <div>
+              2.3.0: ニコニコ以外の動画を時間指定部分のみ取得しDL高速化
+              ニコニコのコメントが残る現象を修正
+            </div>
           </Space>
         </Row>
       </Content>

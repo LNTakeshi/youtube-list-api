@@ -30,6 +30,7 @@ type Data struct {
 	Start    int
 	End      int
 	Deleted  bool
+	IsEndCut bool
 }
 
 type PrivateInfo struct {
@@ -60,7 +61,7 @@ func (e *GetList) IsMaster(UUID string) bool {
 	return e.PrivateInfo.MasterID == UUID
 }
 
-func NewData(time time.Time, url string, title string, username string, start int, end int) Data {
+func NewData(time time.Time, url string, title string, username string, start int, end int, isEndCut bool) Data {
 	return Data{
 		Time:     time,
 		Url:      url,
@@ -70,5 +71,6 @@ func NewData(time time.Time, url string, title string, username string, start in
 		Start:    start,
 		End:      end,
 		Deleted:  false,
+		IsEndCut: isEndCut,
 	}
 }

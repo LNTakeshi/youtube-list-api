@@ -113,7 +113,9 @@ func (s *Service) Add(ctx context.Context, fetchResult *entity.FetchResult, user
 		return failure.New(errors.ErrInvalidTime)
 	}
 	println(zeroTime.String())
+	isEndCut := true
 	if endTime.Equal(zeroTime) {
+		isEndCut = false
 		endTime = zeroTime.Add(time.Second * time.Duration(fetchResult.Length))
 	}
 	println(endTime.String())
@@ -131,7 +133,7 @@ func (s *Service) Add(ctx context.Context, fetchResult *entity.FetchResult, user
 	println(start)
 	println(end)
 
-	e := entity.NewData(time.Now(), fetchResult.Url, fetchResult.Title, username, start, end)
+	e := entity.NewData(time.Now(), fetchResult.Url, fetchResult.Title, username, start, end, isEndCut)
 	if err := s.fsCli.RunTransaction(ctx, func(ctx context.Context, t *firestore.Transaction) error {
 		doc, txErr := t.Get(s.fsCli.Collection("Room").Doc(s.roomID))
 		var getList *entity.GetList

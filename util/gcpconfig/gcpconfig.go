@@ -3,7 +3,6 @@ package gcpconfig
 import (
 	"context"
 	"os"
-	"youtubelist/application/keystore"
 	"youtubelist/domain/config"
 )
 
@@ -27,7 +26,7 @@ type SpotifyConfig struct {
 	ClientSecret string
 }
 
-func LoadGcpConfig(ctx context.Context, secretCli keystore.IKeyStore) *GcpConfig {
+func LoadGcpConfig(ctx context.Context) *GcpConfig {
 	println("islocal:", config.IsLocal())
 	if config.IsLocal() {
 		// TODO: ローカル環境の場合は未検討
