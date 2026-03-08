@@ -24,11 +24,11 @@ func NewClient() niconico.INiconico {
 }
 
 func (c Client) GetVideoInfo(urlStr string) (*entity.FetchResult, error) {
-	urlStr = strings.TrimPrefix(urlStr, "https://www.nicovideo.jp/watch/sm")
-	urlStr = strings.TrimPrefix(urlStr, "https://sp.nicovideo.jp/watch/sm")
-	urlStr = strings.TrimPrefix(urlStr, "https://nico.ms/sm")
-	id := regexp.MustCompile(`[0-9]+`).FindString(urlStr)
-	res, err := c.cli.Get("https://ext.nicovideo.jp/api/getthumbinfo/sm" + id)
+	urlStr = strings.TrimPrefix(urlStr, "https://www.nicovideo.jp/watch/")
+	urlStr = strings.TrimPrefix(urlStr, "https://sp.nicovideo.jp/watch/")
+	urlStr = strings.TrimPrefix(urlStr, "https://nico.ms/")
+	id := regexp.MustCompile(`(sm|so|nm)[0-9]+`).FindString(urlStr)
+	res, err := c.cli.Get("https://ext.nicovideo.jp/api/getthumbinfo/" + id)
 	if err != nil {
 		return nil, failure.Wrap(err)
 	}
@@ -51,7 +51,7 @@ func (c Client) GetVideoInfo(urlStr string) (*entity.FetchResult, error) {
 		return nil, failure.New(errors.ErrFetchUrl)
 	}
 
-	jsonUrl := "https://www.nicovideo.jp/watch/sm" + id
+	jsonUrl := "https://www.nicovideo.jp/watch/" + id
 	if x.Thumb.Title == "" {
 		return nil, failure.New(errors.ErrAdd)
 	}

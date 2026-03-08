@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"github.com/glassonion1/logz"
 	"net/http"
 	"youtubelist/application/service"
 	"youtubelist/domain/config/constant"
@@ -48,9 +49,9 @@ func (e Success) WriteJSON(rw http.ResponseWriter) {
 }
 
 func (u *Usecase) Send(rw http.ResponseWriter, r *http.Request) {
-	// rw.Header().Set("Access-Control-Allow-Headers", "*")
-	// rw.Header().Set("Access-Control-Allow-Origin", "*")
-	// rw.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+	rw.Header().Set("Access-Control-Allow-Headers", "*")
+	rw.Header().Set("Access-Control-Allow-Origin", "*")
+	rw.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 
 	rw.Header().Add("Content-Type", "application/json")
 	ctx := r.Context()
@@ -69,6 +70,12 @@ func (u *Usecase) Send(rw http.ResponseWriter, r *http.Request) {
 	if err := schema.NewDecoder().Decode(args, r.Form); err != nil {
 		Error{Error: "パースができない"}.WriteJSON(rw)
 		u.Log.Errorf(ctx, "%+v", failure.Wrap(err))
+		return
+	}
+	if args.RoomID == "1" {
+		Error{Error: "test error "}.WriteJSON(rw)
+		logz.Errorf(ctx, "%+v", failure.New(errors.ErrBadRequest))
+		//u.Log.Errorf(ctx, "%+v", failure.New(errors.ErrBadRequest))
 		return
 	}
 	if err := validator.New().Struct(args); err != nil {
@@ -110,7 +117,7 @@ func (u *Usecase) Send(rw http.ResponseWriter, r *http.Request) {
 	err = s.Add(ctx, fetchResult, args.Username, args.Start, args.End)
 	if err != nil {
 		if failure.Is(err, errors.ErrInvalidTime) {
-			Error{Error: "Start/Endの指定が間違っている"}.WriteJSON(rw)
+			Error{Error: "Start/Durationの指定が間違っている"}.WriteJSON(rw)
 		} else {
 			Error{Error: "URLが追加できなかった(内部エラー)"}.WriteJSON(rw)
 		}

@@ -3,7 +3,7 @@
 ARG GOLANG_VERSION=1.20.4
 # bump: yt-dlp /YT_DLP=([\d.-]+)/ https://github.com/yt-dlp/yt-dlp.git|/^\d/|sort
 # bump: yt-dlp link "Release notes" https://github.com/yt-dlp/yt-dlp/releases/tag/$LATEST
-ARG YT_DLP=2023.06.22
+ARG YT_DLP=2024.12.23
 
 FROM golang:$GOLANG_VERSION AS base
 ARG YT_DLP
@@ -11,7 +11,7 @@ ARG YT_DLP
 WORKDIR /src
 
 RUN \
-  curl -L https://github.com/LNTakeshi/yt-dlp/releases/download/2023.08.25/yt-dlp_linux -o /usr/local/bin/yt-dlp && \
+  curl -L https://github.com/yt-dlp/yt-dlp/releases/download/2024.12.23/yt-dlp_linux -o /usr/local/bin/yt-dlp && \
   chmod a+x /usr/local/bin/yt-dlp
 
 COPY . ./

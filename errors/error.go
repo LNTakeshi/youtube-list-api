@@ -8,4 +8,5 @@ const (
 	ErrFetchUrl    failure.StringCode = "-1001"
 	ErrAdd         failure.StringCode = "-1002"
 	ErrInvalidTime failure.StringCode = "-1003"
+	ErrUnknown     failure.StringCode = "-1004"
 )

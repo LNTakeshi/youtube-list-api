@@ -19,11 +19,12 @@ const (
 	UrlTypeSoundCloud
 	UrlTypeTwitter
 	UrlTypeSpotify
+	UrlTypeBlueSky
 )
 
 func NewUrlType(Url string) (string, UrlType, error) {
 	if strings.HasPrefix(Url, "https://youtu.be/") {
-		Url = "https://www.youtube.com/watch?v=" + strings.TrimPrefix(Url, "https://youtu.be/")
+		Url = "https://www.youtube.com/watch?v=" + strings.Split(strings.TrimPrefix(Url, "https://youtu.be/"), "?")[0]
 	}
 	switch {
 	case strings.HasPrefix(Url, "https://www.youtube.com/shorts/"):
@@ -35,12 +36,16 @@ func NewUrlType(Url string) (string, UrlType, error) {
 		return fmt.Sprintf("https://www.youtube.com/watch?v=%s", p), UrlTypeYoutube, nil
 	case strings.HasPrefix(Url, "https://youtube.com/"), strings.HasPrefix(Url, "https://www.youtube.com/"), strings.HasPrefix(Url, "https://m.youtube.com/"):
 		return strings.Split(Url, "&")[0], UrlTypeYoutube, nil
-	case strings.HasPrefix(Url, "https://nico.ms/sm"), strings.HasPrefix(Url, "https://www.nicovideo.jp/watch/sm"), strings.HasPrefix(Url, "https://sp.nicovideo.jp/watch/sm"):
+	case strings.HasPrefix(Url, "https://www.facebook.com/"):
+		return Url, UrlTypeTwitter, nil
+	case strings.HasPrefix(Url, "https://nico.ms/"), strings.HasPrefix(Url, "https://www.nicovideo.jp/watch/"), strings.HasPrefix(Url, "https://sp.nicovideo.jp/watch/"):
 		return Url, UrlTypeNicoNico, nil
 	case strings.HasPrefix(Url, "https://soundcloud.com/"):
 		return Url, UrlTypeSoundCloud, nil
-	case strings.HasPrefix(Url, "https://twitter.com/"):
+	case strings.HasPrefix(Url, "https://twitter.com/"), strings.HasPrefix(Url, "https://x.com/"):
 		return Url, UrlTypeTwitter, nil
+	case strings.HasPrefix(Url, "https://bsky.app/"):
+		return Url, UrlTypeBlueSky, nil
 	case strings.HasPrefix(Url, "https://open.spotify.com/"):
 		return Url, UrlTypeSpotify, nil
 	}

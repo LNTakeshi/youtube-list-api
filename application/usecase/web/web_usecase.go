@@ -13,6 +13,7 @@ import (
 	"youtubelist/errors"
 	"youtubelist/react"
 	reactddr "youtubelist/react-ddr"
+	"youtubelist/util/gcpconfig"
 )
 
 type Usecase struct {
@@ -63,7 +64,7 @@ func (h spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.FileServer(http.FS(h.staticFS)).ServeHTTP(w, r)
 }
 
-func RegisterUsecase(m *mux.Router, base *util.UsecaseBase) {
+func RegisterUsecase(m *mux.Router, base *util.UsecaseBase, gcpConfig *gcpconfig.GcpConfig) {
 	usecaseList := make([]*Usecase, 0)
 	// usecase := &Usecase{FuncName: "/youtube-list/room/{RoomID}", UsecaseBase: base}
 	// usecase.HandlerFunc = usecase.Room
@@ -75,6 +76,10 @@ func RegisterUsecase(m *mux.Router, base *util.UsecaseBase) {
 
 	usecase := &Usecase{FuncName: "/spotifycallback", UsecaseBase: base}
 	usecase.HandlerFunc = usecase.SpotifyCallback
+	usecaseList = append(usecaseList, usecase)
+	println("/get-master-key-" + gcpConfig.MasterKeyURL + "/{Num}")
+	usecase = &Usecase{FuncName: "/get-master-key-" + gcpConfig.MasterKeyURL + "/{Num}", UsecaseBase: base}
+	usecase.HandlerFunc = usecase.GetMasterKey
 	usecaseList = append(usecaseList, usecase)
 
 	usecase = &Usecase{FuncName: "/{Num}", UsecaseBase: base}

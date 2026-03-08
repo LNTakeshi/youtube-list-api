@@ -73,7 +73,7 @@ const Home = () => {
           <Space>
             <ChangeColorButton onClick={changeColor} />
 
-            <a href="https://drive.google.com/file/d/1-1Rg0ZuO2Ro3bEizkoGxeTrkCfIyG_A5/view?usp=sharing">
+            <a href="https://mega.nz/folder/s4hVgJAI#cMybu1vWcs1yU1oL-kgWfg">
               アプリのダウンロード
             </a>
           </Space>
@@ -81,13 +81,15 @@ const Home = () => {
         <Row gutter={16} className={padding}>
           <Space direction="vertical" align="center">
             <div>
-              2.1.4: Spotifyのアーティスト名複数取得に対応
-              URLを隠すチェックボックスの追加
-            </div>
-            <div>2.2.0: TwitterAPI対応 SoundCloud再対応</div>
-            <div>
-              2.3.0: ニコニコ以外の動画を時間指定部分のみ取得しDL高速化
-              ニコニコのコメントが残る現象を修正
+              3.0.0: bluesky対応
+              <br />
+              再生時間の指定を始点と再生時間で指定できるよう変更
+              <br />
+              再生される箇所を表示、URLクリック時にジャンプするように変更
+              <br />
+              OKボタンを押さなくても時間が入力されるように
+              <br />
+              youtubeで時間付きリンクの場合、自動で時間を入力するように変更
             </div>
           </Space>
         </Row>

@@ -22,9 +22,9 @@ type GetListArgs struct {
 
 func (u *Usecase) GetList(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	// rw.Header().Set("Access-Control-Allow-Headers", "*")
-	// rw.Header().Set("Access-Control-Allow-Origin", "*")
-	// rw.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+	rw.Header().Set("Access-Control-Allow-Headers", "*")
+	rw.Header().Set("Access-Control-Allow-Origin", "*")
+	rw.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 	if r.Method != http.MethodGet {
 		rw.WriteHeader(http.StatusBadRequest)
 		rw.Write([]byte("リクエストがおかしい"))
@@ -51,7 +51,7 @@ func (u *Usecase) GetList(rw http.ResponseWriter, r *http.Request) {
 	}
 	args.MasterID = r.Form.Get("master_id")
 	args.LastUpdateDate, _ = time.Parse(time.RFC3339, r.Form.Get("lastUpdateDate"))
-	fmt.Printf("aa:%+v", args.LastUpdateDate)
+	fmt.Printf("aa:%+v\n", args.LastUpdateDate)
 
 	apiService := service.NewService(args.RoomID, args.UUID, u.FsCli, u.Redis)
 

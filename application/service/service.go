@@ -41,48 +41,47 @@ func (s *Service) GetRoom(ctx context.Context) (*entity.GetList, string, error) 
 		}
 		return getList, s.uUID, nil
 	}
-	if err != nil {
-		doc, err := s.fsCli.Collection("Room").Doc(s.roomID).Get(ctx)
-		if status.Code(err) == codes.NotFound {
-			if err = s.fsCli.RunTransaction(ctx, func(ctx context.Context, t *firestore.Transaction) error {
-				doc, txErr := t.Get(s.fsCli.Collection("Room").Doc(s.roomID))
-				if status.Code(txErr) == codes.NotFound {
-					getList, txErr = s.createRoom(ctx, t)
-					if txErr != nil {
-						return txErr
-					}
-				} else {
-					txErr = mapstructure.Decode(doc.Data(), &getList)
-					if txErr != nil {
-						return failure.Wrap(txErr)
-					}
-				}
 
-				if getList == nil {
-					getList, txErr = s.createRoom(ctx, t)
-					if txErr != nil {
-						return txErr
-					}
+	doc, err := s.fsCli.Collection("Room").Doc(s.roomID).Get(ctx)
+	if status.Code(err) == codes.NotFound {
+		if err = s.fsCli.RunTransaction(ctx, func(ctx context.Context, t *firestore.Transaction) error {
+			doc, txErr := t.Get(s.fsCli.Collection("Room").Doc(s.roomID))
+			if status.Code(txErr) == codes.NotFound {
+				getList, txErr = s.createRoom(ctx, t)
+				if txErr != nil {
+					return txErr
 				}
-				return nil
-			}); err != nil {
-				return nil, "", failure.Wrap(err)
+			} else {
+				txErr = mapstructure.Decode(doc.Data(), &getList)
+				if txErr != nil {
+					return failure.Wrap(txErr)
+				}
 			}
-		} else {
-			if err != nil {
-				return nil, "", failure.Wrap(err)
+
+			if getList == nil {
+				getList, txErr = s.createRoom(ctx, t)
+				if txErr != nil {
+					return txErr
+				}
 			}
-			err = mapstructure.Decode(doc.Data(), &getList)
-			if err != nil {
-				return nil, "", failure.Wrap(err)
-			}
+			return nil
+		}); err != nil {
+			return nil, "", failure.Wrap(err)
 		}
-		b, err := json.Marshal(getList)
+	} else {
 		if err != nil {
 			return nil, "", failure.Wrap(err)
 		}
-		s.redis.Set(ctx, s.roomID, b, time.Hour*24)
+		err = mapstructure.Decode(doc.Data(), &getList)
+		if err != nil {
+			return nil, "", failure.Wrap(err)
+		}
 	}
+	b, err = json.Marshal(getList)
+	if err != nil {
+		return nil, "", failure.Wrap(err)
+	}
+	s.redis.Set(ctx, s.roomID, b, time.Hour*24)
 
 	return getList, s.uUID, nil
 }
@@ -128,7 +127,7 @@ func (s *Service) Add(ctx context.Context, fetchResult *entity.FetchResult, user
 		end = fetchResult.Length
 	}
 	if end > fetchResult.Length {
-		return failure.New(errors.ErrInvalidTime)
+		end = fetchResult.Length
 	}
 	println(start)
 	println(end)
@@ -230,4 +229,20 @@ func (s *Service) SetCurrentIndex(ctx context.Context, indexStr string) error {
 		return failure.Wrap(err)
 	}
 	return nil
+}
+
+func (s *Service) GetMasterKey(ctx context.Context) (string, error) {
+	doc, err := s.fsCli.Collection("Room").Doc(s.roomID).Get(ctx)
+	if status.Code(err) == codes.NotFound {
+		return "", failure.New(errors.ErrBadUrl)
+	}
+	if err != nil {
+		return "", failure.New(errors.ErrUnknown)
+	}
+	var getList *entity.GetList
+	err = mapstructure.Decode(doc.Data(), &getList)
+	if err != nil {
+		return "", failure.Wrap(err)
+	}
+	return getList.PrivateInfo.MasterID, nil
 }

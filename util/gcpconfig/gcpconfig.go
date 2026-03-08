@@ -10,6 +10,7 @@ type GcpConfig struct {
 	RedisConfig   RedisConfig
 	YoutubeConfig YoutubeConfig
 	SpotifyConfig SpotifyConfig
+	MasterKeyURL  string
 }
 
 type RedisConfig struct {
@@ -50,7 +51,9 @@ func LoadGcpConfig(ctx context.Context) *GcpConfig {
 			ClientId:     os.Getenv("SPOTIFY_CLIENT_ID"),
 			ClientSecret: os.Getenv("SPOTIFY_CLIENT_SECRET"),
 		},
+		MasterKeyURL: os.Getenv("MASTER_KEY_URL"),
 	}
+	println(os.Getenv("MASTER_KEY_URL"))
 
 	return cfg
 }

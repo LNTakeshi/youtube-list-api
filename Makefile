@@ -34,7 +34,8 @@ docker-deploy:
 	--set-env-vars=REDIS_ADDR=$(shell gcloud secrets versions access latest --secret=redis-addr) \
 	--set-env-vars=REDIS_PASSWORD=$(shell gcloud secrets versions access latest --secret=redis-password) \
 	--set-env-vars=SPOTIFY_CLIENT_ID=$(shell gcloud secrets versions access latest --secret=spotify-client-id) \
-	--set-env-vars=SPOTIFY_CLIENT_SECRET=$(shell gcloud secrets versions access latest --secret=spotify-client-secret)
+	--set-env-vars=SPOTIFY_CLIENT_SECRET=$(shell gcloud secrets versions access latest --secret=spotify-client-secret) \
+	--set-env-vars=MASTER_KEY_URL=$(shell gcloud secrets versions access latest --secret=master-key-url)
 
 .PHONY: start
 start:

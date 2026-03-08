@@ -29,14 +29,13 @@ func (s *FetchUrlService) Fetch(ctx context.Context, urlType constant.UrlType, u
 			return nil, failure.Wrap(err)
 		}
 		return result, nil
-
 	case constant.UrlTypeNicoNico:
 		result, err := s.base.Niconico.GetVideoInfo(urlStr)
 		if err != nil {
 			return nil, failure.Wrap(err)
 		}
 		return result, nil
-	case constant.UrlTypeSoundCloud, constant.UrlTypeTwitter:
+	case constant.UrlTypeSoundCloud, constant.UrlTypeTwitter, constant.UrlTypeBlueSky:
 		result, err := s.base.YtDlp.GetVideoInfo(ctx, urlStr)
 		if err != nil {
 			return nil, failure.Wrap(err)
@@ -48,6 +47,8 @@ func (s *FetchUrlService) Fetch(ctx context.Context, urlType constant.UrlType, u
 			return nil, failure.Wrap(err)
 		}
 		return result, nil
+	default:
+		return nil, failure.New(errors.ErrFetchUrl)
 	}
 
 	return nil, failure.New(errors.ErrFetchUrl)

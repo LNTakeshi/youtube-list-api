@@ -2,17 +2,19 @@ import { blue, grey } from '@ant-design/colors';
 import { css } from '@linaria/core';
 import {
   Button,
+  Checkbox,
   Col,
   Form,
   Grid,
   Input,
+  Modal,
+  notification,
   Row,
   Space,
   Table,
   TimePicker,
-  Typography,
-  notification,
-  Checkbox
+  Tooltip,
+  Typography
 } from 'antd';
 import { Content } from 'antd/lib/layout/layout';
 import Column from 'antd/lib/table/Column';
@@ -28,15 +30,17 @@ import React, {
 } from 'react';
 import { useCookies } from 'react-cookie';
 import {
+  SiBluesky,
   SiNiconico,
   SiSoundcloud,
   SiSpotify,
-  SiTwitter,
+  SiX,
   SiYoutube
 } from 'react-icons/si';
 import { Link, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { ColorContext } from './App';
 import { ChangeColorButton, useChangeColor } from './Home';
+import { MdAccessTime } from 'react-icons/md';
 
 const { Text } = Typography;
 
@@ -90,6 +94,9 @@ type Data = {
   deleted: boolean;
   removable: boolean;
   icon: ReactElement;
+  start: number;
+  end: number;
+  isEndCut: boolean;
 };
 type GetResponse = {
   data: Data[];
@@ -106,7 +113,7 @@ type GetResponse = {
 
 const ROOT = () => {
   if (window.location.href.includes('3000')) {
-    return 'http://localhost:8080';
+    return 'https://lntk.info';
   }
   return '';
 };
@@ -129,6 +136,7 @@ const Room = () => {
   const masterIdStr = `master-id-${match!.params.roomId}`;
   const [cookies, setCookie] = useCookies(['name', 'uuid', masterIdStr]);
   const [form] = Form.useForm();
+  const [isTimeInputDuration, setIsTimeInputDuration] = useState(true);
   const changeColor = useChangeColor();
   const masterId = cookies[masterIdStr] as string | undefined;
 
@@ -140,9 +148,26 @@ const Room = () => {
     let start = moment(0).utc();
     let end = moment(0).utc();
     if (v.start) {
-      start = v.start[0];
-      end = v.start[1];
+      start = v.start;
     }
+    if (isTimeInputDuration) {
+      if (v.duration) {
+        const duration = v.duration as moment.Moment;
+        end = start
+          .clone()
+          .add(
+            duration.get('hour') * 60 * 60 +
+              duration.get('minute') * 60 +
+              duration.get('second'),
+            'second'
+          );
+      }
+    } else {
+      if (v.duration) {
+        end = v.duration;
+      }
+    }
+
     const params = new URLSearchParams();
     console.log(v);
     params.append('username', v.name ?? '');
@@ -159,7 +184,7 @@ const Room = () => {
       .post(`${ROOT()}/youtube-list/api/youtubelist/send`, params)
       .then(() => {
         getList();
-        form.resetFields(['url', 'title', 'start', 'hidden']);
+        form.resetFields(['url', 'title', 'start', 'duration', 'end']);
       })
       .catch((e: AxiosError) => {
         notification['error']({
@@ -238,8 +263,8 @@ const Room = () => {
       )}分後${calctime.format('(DD日HH:mm頃)')}`;
 
       res.data.data.forEach((e) => {
-        if (e.url.includes('twitter')) {
-          e.icon = <SiTwitter />;
+        if (e.url.includes('twitter') || e.url.includes('x.com')) {
+          e.icon = <SiX />;
         } else if (e.url.includes('youtube')) {
           e.icon = <SiYoutube />;
         } else if (e.url.includes('nicovideo')) {
@@ -248,12 +273,48 @@ const Room = () => {
           e.icon = <SiSpotify />;
         } else if (e.url.includes('soundcloud')) {
           e.icon = <SiSoundcloud />;
+        } else if (e.url.includes('bsky.app')) {
+          e.icon = <SiBluesky />;
         }
       });
 
       d = res.data;
       setData(res.data);
     });
+  };
+
+  const inputURL = (e: React.FormEvent<HTMLInputElement>) => {
+    const inputString = e.currentTarget.value;
+    if (inputString.includes('youtube') || inputString.includes('youtu.be')) {
+      const url = new URL(e.currentTarget.value);
+      if (url.searchParams.has('t')) {
+        const timeNum = parseInt(url.searchParams.get('t')!);
+        const timeStr = moment(0)
+          .add(timeNum, 'seconds')
+          .utc()
+          .format('HH:mm:ss');
+        Modal.confirm({
+          title: '確認',
+          content: (
+            <>
+              URLに時間指定が含まれているようです。
+              <br />
+              開始時間に設定しますか？
+              <br />
+              <br />
+              再生開始位置: {timeStr}
+            </>
+          ),
+          onOk: () => {
+            form.setFieldsValue({
+              start: moment().startOf('day').add(timeNum, 'seconds')
+            });
+          },
+          autoFocusButton: 'ok',
+          maskClosable: true
+        });
+      }
+    }
   };
 
   useEffect(() => {
@@ -322,6 +383,7 @@ const Room = () => {
                 <Input
                   placeholder="youtube/niconico/twitter/spotify"
                   disabled={sending}
+                  onInput={inputURL}
                 />
               </Form.Item>
             </Col>
@@ -344,9 +406,47 @@ const Room = () => {
                 />
               </Form.Item>
             </Col>
-            <Col span={14}>
-              <Form.Item name="start" label="start/end">
-                <TimePicker.RangePicker disabled={sending} order={false} />
+            <Col span={5}>
+              <Form.Item name="start" label="開始位置">
+                <TimePicker
+                  disabled={sending}
+                  defaultValue={moment(0).utc()}
+                  onOpenChange={(v) => {
+                    console.log(v);
+                    let start = form.getFieldInstance('start');
+                    console.log(start);
+                  }}
+                  onSelect={(v) => {
+                    form.setFieldValue('start', v);
+                  }}
+                  showNow={false}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={5}>
+              <Form.Item
+                name="duration"
+                label={isTimeInputDuration ? '再生時間' : '終了位置'}
+              >
+                <TimePicker
+                  placeholder="未指定"
+                  disabled={sending}
+                  showNow={false}
+                  onSelect={(v) => {
+                    form.setFieldValue('duration', v);
+                  }}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={4}>
+              <Form.Item name="isTimeInputDuation">
+                <Tooltip title="時間入力方式の変更">
+                  <Button
+                    onClick={() => setIsTimeInputDuration(!isTimeInputDuration)}
+                  >
+                    <MdAccessTime />
+                  </Button>
+                </Tooltip>
               </Form.Item>
             </Col>
           </Row>
@@ -476,18 +576,41 @@ const DataTable = (d: {
             </Space>
           )}
         />
-        <Column title="再生時間" dataIndex="length" width="90px" />
+        <Column
+          title="再生時間"
+          dataIndex="length"
+          width="90px"
+          render={(_, d: Data) => {
+            if (d.start == 0 && !d.isEndCut) {
+              return d.length;
+            }
+            const start = moment(0).add(d.start, 'second').utc();
+            const end = moment(0).add(d.end, 'second').utc();
+            return (
+              <>
+                {d.length}
+                <br />({start.format('HH:mm:ss')} - {end.format('HH:mm:ss')})
+              </>
+            );
+          }}
+        />
         <Column
           title="タイトル"
           dataIndex="title"
-          render={(_, r: Data) => (
-            <AntdLink href={r.url} target="_blank">
-              <Space align="center">
-                <div className={headerCss}>{r.icon}</div>
-                {r.title}
-              </Space>
-            </AntdLink>
-          )}
+          render={(_, r: Data) => {
+            let showURL = r.url;
+            if (r.url.includes('youtube') && r.start > 0) {
+              showURL += '&t=' + r.start;
+            }
+            return (
+              <AntdLink href={showURL} target="_blank">
+                <Space align="center">
+                  <div className={headerCss}>{r.icon}</div>
+                  {r.title}
+                </Space>
+              </AntdLink>
+            );
+          }}
         />
       </Table>
     </div>

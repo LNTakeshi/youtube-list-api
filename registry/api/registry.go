@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"github.com/glassonion1/logz/middleware"
 	"github.com/gorilla/mux"
 	"net/http"
 	"os"
@@ -10,8 +11,6 @@ import (
 	apiusecase "youtubelist/application/usecase/api"
 	webusecase "youtubelist/application/usecase/web"
 	"youtubelist/util/gcpconfig"
-
-	"github.com/glassonion1/logz/middleware"
 )
 
 func Start() {
@@ -32,7 +31,7 @@ func Start() {
 	base := InitUsecaseBase(ctx, gcpConfig)
 
 	apiusecase.RegisterUsecase(m, base)
-	webusecase.RegisterUsecase(m, base)
+	webusecase.RegisterUsecase(m, base, gcpConfig)
 	m.HandleFunc("/{RoomID}", func(w http.ResponseWriter, r *http.Request) {
 		vars := mux.Vars(r)
 		id := vars["RoomID"]
