@@ -137,7 +137,36 @@ const Room = () => {
   const [cookies, setCookie] = useCookies(['name', 'uuid', masterIdStr]);
   const [form] = Form.useForm();
   const [isTimeInputDuration, setIsTimeInputDuration] = useState(true);
+  const startValue = Form.useWatch('start', form);
+  const durationValue = Form.useWatch('duration', form);
   const changeColor = useChangeColor();
+
+  const calcDisplayText = (): string | null => {
+    if (!durationValue) return null;
+    const s = startValue ? (startValue as moment.Moment) : moment(0).utc();
+    const startSec = s.hour() * 3600 + s.minute() * 60 + s.second();
+    const startStr = moment(0)
+      .add(startSec, 'seconds')
+      .utc()
+      .format('HH:mm:ss');
+    if (isTimeInputDuration) {
+      const d = durationValue as moment.Moment;
+      const durSec = d.hour() * 3600 + d.minute() * 60 + d.second();
+      if (durSec === 0) return null;
+      const endStr = moment(0)
+        .add(startSec + durSec, 'seconds')
+        .utc()
+        .format('HH:mm:ss');
+      return `${startStr} - ${endStr} (再生時間 ${d.format('HH:mm:ss')})`;
+    } else {
+      const e = durationValue as moment.Moment;
+      const endSec = e.hour() * 3600 + e.minute() * 60 + e.second();
+      const diff = endSec - startSec;
+      if (diff <= 0) return null;
+      const durStr = moment(0).add(diff, 'seconds').utc().format('HH:mm:ss');
+      return `${startStr} - ${e.format('HH:mm:ss')} (再生時間 ${durStr})`;
+    }
+  };
   const masterId = cookies[masterIdStr] as string | undefined;
 
   const send = (v: any) => {
@@ -397,6 +426,14 @@ const Room = () => {
               </Form.Item>
             </Col>
           </Row>
+          {calcDisplayText() && (
+            <Row gutter={16} align="middle" style={{ marginBottom: 4 }}>
+              <Col span={10} />
+              <Col span={14}>
+                <Text>{calcDisplayText()}</Text>
+              </Col>
+            </Row>
+          )}
           <Row gutter={16}>
             <Col span={10}>
               <Form.Item name="title" label="カスタムタイトル">
