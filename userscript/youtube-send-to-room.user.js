@@ -1,0 +1,412 @@
+// ==UserScript==
+// @name         YouTube → 部屋に送る (lntk.info/ytl)
+// @namespace    https://lntk.info/ytl/
+// @homepageURL  https://github.com/LNTakeshi/youtube-list-api/tree/master/userscript
+// @updateURL    https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js
+// @downloadURL  https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js
+// @version      1.2.0
+// @description  YouTubeの検索結果・動画ページから、lntk.info の部屋へ1押しで動画を送る
+// @match        https://www.youtube.com/*
+// @match        https://lntk.info/ytl/*
+// @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_addStyle
+// @grant        GM_registerMenuCommand
+// @connect      lntk.info
+// @noframes
+// @run-at       document-start
+// ==/UserScript==
+
+(function () {
+  'use strict';
+
+  const DEFAULT_ROOM_ID = ''; // 初回は⚙で設定してもらう
+  const DEFAULT_NAME = '';
+  const API = 'https://lntk.info/youtube-list/api/youtubelist/';
+
+  // ---- 部屋ページ側: uuidを揃える(同じuuidなら、送った動画を部屋ページから削除できる) ----
+  // スクリプト側のuuidを正とし、部屋ページのcookieに書き込む。
+  // 部屋ページが最初のgetListを送る前に書く必要があるため、document-startで動かしている。
+  if (location.hostname === 'lntk.info') {
+    const readCookie = () => {
+      const m = document.cookie.match(/(?:^|;\s*)uuid=([^;]+)/);
+      return m ? decodeURIComponent(m[1]) : '';
+    };
+    const writeCookie = (uuid) => {
+      const value = `uuid=${encodeURIComponent(uuid)}; max-age=${30 * 24 * 60 * 60}`;
+      // 部屋ページ(react-cookie)はpathを指定せずに保存するので、/ytl/room/<部屋ID> では path=/ytl/room になる
+      document.cookie = `${value}; path=/ytl/room`;
+      // URLの形が違って別のpathに古いcookieがある場合に備え、今のページの既定pathにも書く
+      if (readCookie() !== uuid) document.cookie = value;
+    };
+    const sync = () => {
+      const saved = GM_getValue('uuid', '');
+      const cookie = readCookie();
+      if (saved) {
+        if (cookie !== saved) writeCookie(saved);
+      } else if (cookie) {
+        GM_setValue('uuid', cookie); // YouTube側でまだ送っていなければ、部屋ページのuuidを使う
+      }
+      const name = localStorage.getItem('name');
+      if (name && name !== 'undefined' && !GM_getValue('name', DEFAULT_NAME)) GM_setValue('name', name);
+    };
+    sync();
+    // スクリプト側にuuidが無い場合、部屋ページがgetList後にcookieを付けるのを待って取り込む
+    setInterval(sync, 5000);
+    return;
+  }
+
+  // ---- ここからYouTube側。document-startで起動するため、DOMの準備を待つ ----
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', main, { once: true });
+  } else {
+    main();
+  }
+
+  function main() {
+
+  // ---- 設定 ----
+  const getRoomId = () => GM_getValue('roomId', DEFAULT_ROOM_ID);
+  const getName = () => GM_getValue('name', DEFAULT_NAME);
+
+  // ---- 共通 ----
+  // YouTubeはTrusted TypesでinnerHTMLを禁止しているため、要素は必ずこれで組み立てる
+  function el(tag, props = {}, ...children) {
+    const e = document.createElement(tag);
+    Object.assign(e, props);
+    e.append(...children);
+    return e;
+  }
+
+  function videoIdFromUrl(href) {
+    if (!href) return null;
+    const u = new URL(href, location.origin);
+    const id = u.pathname === '/watch' ? u.searchParams.get('v') : (u.pathname.match(/^\/shorts\/([^/]+)/) || [])[1];
+    return /^[\w-]{11}$/.test(id || '') ? id : null;
+  }
+
+  // "83" / "1:23" / "1:02:03" → 秒。空欄はnull、読めないものは例外
+  function parseTime(text, label) {
+    const s = text.normalize('NFKC').trim();
+    if (!s) return null;
+    if (!/^\d+(:[0-5]?\d){0,2}$/.test(s)) throw new Error(`${label}は「1:23」のように入力してください`);
+    const sec = s.split(':').reduce((a, v) => a * 60 + Number(v), 0);
+    if (sec >= 86400) throw new Error(`${label}は24時間未満にしてください`);
+    return sec;
+  }
+
+  const pad = (n) => String(n).padStart(2, '0');
+  const toHms = (sec) => `${pad(Math.floor(sec / 3600))}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`;
+  const toShort = (sec) => (sec >= 3600 ? toHms(sec) : `${Math.floor(sec / 60)}:${pad(sec % 60)}`);
+
+  // 入力中の文字がYouTubeのショートカットとして扱われるのを防ぐ
+  function isolateKeys(root) {
+    for (const type of ['keydown', 'keyup', 'keypress']) root.addEventListener(type, (e) => e.stopPropagation());
+  }
+
+  let toastTimer;
+  function toast(message, isError) {
+    let t = document.getElementById('ytl-toast');
+    if (!t) t = el('div', { id: 'ytl-toast' });
+    (document.querySelector('.ytl-dialog[open]') || document.body).append(t); // ダイアログは最前面に出るため、その中に置く
+    t.textContent = message;
+    t.className = isError ? 'ytl-error' : '';
+    t.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (t.style.display = 'none'), isError ? 7000 : 3000);
+  }
+
+  // ---- API ----
+  function request(method, url, data) {
+    return new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        method,
+        url,
+        data,
+        headers: data ? { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' } : {},
+        timeout: 20000,
+        onload: (r) => {
+          let json = null;
+          try { json = JSON.parse(r.responseText); } catch (_) { /* 本文なし・HTMLの場合 */ }
+          if (r.status >= 200 && r.status < 300) resolve(json);
+          else reject(new Error((json && json.error) || `サーバーエラー (${r.status})`));
+        },
+        onerror: () => reject(new Error('lntk.info に接続できませんでした')),
+        ontimeout: () => reject(new Error('応答がありません。送信済みの可能性があるので部屋を確認してください')),
+      });
+    });
+  }
+
+  async function getUuid(roomId) {
+    const saved = GM_getValue('uuid', '');
+    if (saved) return saved;
+    const q = new URLSearchParams({ room_id: roomId, lastUpdateDate: new Date().toISOString() });
+    const res = await request('GET', `${API}getList?${q}`);
+    const uuid = res && res.privateInfo && res.privateInfo.uuid;
+    if (!uuid) throw new Error('送信用IDを取得できませんでした');
+    GM_setValue('uuid', uuid);
+    return uuid;
+  }
+
+  async function send({ videoId, title = '', start = null, end = null }) {
+    const roomId = getRoomId();
+    if (!roomId) throw new Error('部屋IDが未設定です。動画ページの⚙(またはTampermonkeyのメニュー)から設定してください');
+    if (end !== null && end <= (start || 0)) throw new Error('終了位置は開始位置より後にしてください');
+    const body = new URLSearchParams({
+      username: getName(),
+      start: toHms(start || 0),
+      end: toHms(end || 0), // 00:00:00 = 終了位置の指定なし
+      title: title.trim(),
+      url: `https://www.youtube.com/watch?v=${videoId}`,
+      uuid: await getUuid(roomId),
+      room_id: roomId,
+    });
+    await request('POST', `${API}send`, body.toString());
+    return roomId;
+  }
+
+  // 送信中は無効化し、完了後もしばらく「送信済み」にして連打を防ぐ
+  async function sendWithButton(button, getParams) {
+    if (button.disabled) return false;
+    const label = button.textContent;
+    button.disabled = true;
+    try {
+      const params = getParams();
+      button.textContent = '送信中…';
+      const roomId = await send(params);
+      button.textContent = '✓ 送信済み';
+      toast(`部屋 ${roomId} に送りました`);
+      setTimeout(() => { button.textContent = label; button.disabled = false; }, 3000);
+      return true;
+    } catch (e) {
+      button.textContent = label;
+      button.disabled = false;
+      toast(e.message, true);
+      return false;
+    }
+  }
+
+  // ---- 入力フォーム(動画ページのバーと、一覧の「詳細」で共用) ----
+  function buildForm({ getVideoId, withCurrentTime, onSent }) {
+    const title = el('input', { type: 'text', className: 'ytl-title', placeholder: 'タイトル(空欄なら自動)' });
+    const start = el('input', { type: 'text', className: 'ytl-time', placeholder: '最初' });
+    const end = el('input', { type: 'text', className: 'ytl-time', placeholder: '最後' });
+    const clear = () => { title.value = start.value = end.value = ''; };
+
+    const nowButton = (input) => el('button', {
+      type: 'button', className: 'ytl-btn ytl-sub', textContent: '今', title: '現在の再生位置を入れる',
+      onclick: () => {
+        const player = document.querySelector('#movie_player');
+        const video = player && player.querySelector('video');
+        if (!video) return toast('再生位置を取得できませんでした', true);
+        if (player.classList.contains('ad-showing')) return toast('広告の再生中は取得できません', true);
+        input.value = toShort(Math.floor(video.currentTime));
+      },
+    });
+
+    const submit = el('button', {
+      type: 'button', className: 'ytl-btn', textContent: '➤ 部屋に送る',
+      onclick: async () => {
+        const id = getVideoId();
+        const ok = await sendWithButton(submit, () => {
+          if (!id) throw new Error('動画を特定できませんでした');
+          return { videoId: id, title: title.value, start: parseTime(start.value, '開始位置'), end: parseTime(end.value, '終了位置') };
+        });
+        if (!ok) return;
+        if (getVideoId() === id) clear(); // 送信中に別の動画へ移っていたら、その入力は残す
+        if (onSent) onSent();
+      },
+    });
+
+    const timeField = (label, input) => el('span', { className: 'ytl-field' }, label, input, ...(withCurrentTime ? [nowButton(input)] : []));
+    const root = el('div', { className: 'ytl-form' }, title, timeField('開始', start), timeField('終了', end), submit);
+    return { root, clear };
+  }
+
+  // ---- ダイアログ ----
+  function openDialog(heading, ...content) {
+    const dialog = el('dialog', { className: 'ytl-dialog' });
+    dialog.append(el('h2', { textContent: heading }), ...content);
+    isolateKeys(dialog);
+    dialog.addEventListener('close', () => {
+      const t = dialog.querySelector('#ytl-toast');
+      if (t) document.body.append(t);
+      dialog.remove();
+    });
+    // 枠の外(背景)を押して離したときだけ閉じる。
+    // 入力欄の文字を選択するドラッグが枠の外で終わっても閉じないよう、押し始めの位置も見る
+    const isOutside = (e) => {
+      const r = dialog.getBoundingClientRect();
+      return e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+    };
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => { pressedOutside = isOutside(e); });
+    dialog.addEventListener('click', (e) => {
+      if (pressedOutside && isOutside(e)) dialog.close();
+      pressedOutside = false;
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    return dialog;
+  }
+
+  const cancelButton = () => el('button', {
+    type: 'button', className: 'ytl-btn ytl-sub', textContent: '閉じる',
+    onclick: (e) => e.target.closest('dialog').close(),
+  });
+
+  function openSettings() {
+    const room = el('input', { type: 'text', value: getRoomId(), inputMode: 'numeric' });
+    const name = el('input', { type: 'text', value: getName(), maxLength: 30, placeholder: '空欄可' });
+    const save = el('button', {
+      type: 'button', className: 'ytl-btn', textContent: '保存',
+      onclick: () => {
+        const id = room.value.normalize('NFKC').trim();
+        if (!/^\d+$/.test(id)) return toast('部屋IDは数字で入力してください', true);
+        GM_setValue('roomId', id);
+        GM_setValue('name', name.value.trim());
+        dialog.close();
+        toast(`保存しました(部屋 ${id})`);
+      },
+    });
+    const dialog = openDialog('部屋に送る: 設定',
+      el('label', {}, '部屋ID', room), el('label', {}, '名前', name),
+      el('div', { className: 'ytl-row' }, save, cancelButton()));
+  }
+
+  function openDetail(videoId, videoTitle) {
+    const form = buildForm({ getVideoId: () => videoId, withCurrentTime: false, onSent: () => dialog.close() });
+    const dialog = openDialog('部屋に送る', el('p', { textContent: videoTitle }), form.root,
+      el('div', { className: 'ytl-row' }, cancelButton()));
+  }
+
+  // ---- 一覧(検索結果・ホーム・関連動画など)のボタン ----
+  const CARD = [
+    'ytd-video-renderer', 'yt-lockup-view-model', 'ytm-shorts-lockup-view-model', 'ytd-rich-grid-media',
+    'ytd-compact-video-renderer', 'ytd-grid-video-renderer', 'ytd-playlist-video-renderer',
+  ].join(',');
+
+  // YouTubeはカード要素を別の動画に使い回すため、動画IDは保存せず毎回リンクから読む
+  function cardVideoId(card) {
+    const a = card.querySelector('a[href*="/watch?v="], a[href*="/shorts/"]');
+    if (!a) return null;
+    const q = new URL(a.href).searchParams;
+    if (card.matches('yt-lockup-view-model') && q.has('list') && !q.has('index')) return null; // 再生リスト・ミックス
+    return videoIdFromUrl(a.href);
+  }
+
+  function cardTitle(card) {
+    const t = card.querySelector('#video-title, h3');
+    return t ? t.textContent.trim() : '';
+  }
+
+  function buildCardButtons(card) {
+    const quick = el('button', {
+      type: 'button', className: 'ytl-btn', textContent: '➤ 部屋へ', title: 'そのまま部屋に送る',
+      onclick: () => {
+        const videoId = cardVideoId(card);
+        if (videoId) sendWithButton(quick, () => ({ videoId }));
+      },
+    });
+    const detail = el('button', {
+      type: 'button', className: 'ytl-btn ytl-sub', textContent: '✎', title: 'タイトル・開始終了位置を指定して送る',
+      onclick: () => {
+        const videoId = cardVideoId(card);
+        if (videoId) openDetail(videoId, cardTitle(card));
+      },
+    });
+    const box = el('div', { className: 'ytl-card' }, quick, detail);
+    // カード自体のクリック(動画への移動)を起こさない
+    for (const type of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart']) {
+      box.addEventListener(type, (e) => {
+        e.stopPropagation();
+        if (type === 'click') e.preventDefault();
+      });
+    }
+    return box;
+  }
+
+  function scanCards() {
+    for (const card of document.querySelectorAll(CARD)) {
+      if (card.parentElement && card.parentElement.closest(CARD)) continue;
+      let box = card.querySelector(':scope > .ytl-card');
+      const visible = !!cardVideoId(card);
+      if (!box) {
+        if (!visible) continue;
+        box = buildCardButtons(card);
+        card.classList.add('ytl-host');
+        card.append(box);
+      }
+      box.hidden = !visible;
+    }
+  }
+
+  // ---- 動画ページのバー ----
+  const currentVideoId = () => videoIdFromUrl(location.href);
+  const form = buildForm({ getVideoId: currentVideoId, withCurrentTime: true });
+  form.root.append(el('button', { type: 'button', className: 'ytl-btn ytl-sub', textContent: '⚙', title: '部屋ID・名前の設定', onclick: openSettings }));
+  const bar = el('div', { id: 'ytl-bar' }, form.root);
+  isolateKeys(bar);
+  let barVideoId = null;
+
+  function placeBar() {
+    const id = currentVideoId();
+    if (id !== barVideoId) {
+      barVideoId = id;
+      form.clear();
+    }
+    if (!id) return bar.remove();
+    if (location.pathname.startsWith('/shorts/')) {
+      bar.className = 'ytl-float';
+      if (bar.parentElement !== document.body) document.body.append(bar);
+      return;
+    }
+    const row = document.querySelector('ytd-watch-metadata #above-the-fold > #top-row');
+    if (!row) return;
+    bar.className = '';
+    if (bar.previousElementSibling !== row) row.after(bar);
+  }
+
+  GM_addStyle(`
+    .ytl-host { position: relative !important; }
+    .ytl-card { position: absolute; right: 4px; bottom: 4px; z-index: 50; display: flex; gap: 4px; }
+    .ytl-card[hidden] { display: none; }
+    .ytl-btn { font: 500 13px/1 Roboto, "Yu Gothic UI", sans-serif; height: 32px; padding: 0 12px; border: 0; border-radius: 16px;
+      background: #1668dc; color: #fff; cursor: pointer; white-space: nowrap; }
+    .ytl-btn:hover { background: #3c89e8; }
+    .ytl-btn:disabled { background: #49622f; cursor: default; }
+    .ytl-sub { background: #555; padding: 0 10px; }
+    .ytl-sub:hover { background: #777; }
+    #ytl-bar { margin: 10px 0; font-size: 13px; color: var(--yt-spec-text-primary, #888); }
+    #ytl-bar.ytl-float { position: fixed; left: 16px; bottom: 16px; z-index: 2000; width: 300px; margin: 0; padding: 10px;
+      border-radius: 12px; background: #212121; color: #fff; }
+    .ytl-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .ytl-field { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+    #ytl-bar input, .ytl-dialog input { box-sizing: border-box; height: 32px; padding: 0 8px; border: 1px solid #777; border-radius: 6px;
+      background: #fff; color: #111; font-size: 13px; }
+    .ytl-title { flex: 1 1 180px; min-width: 120px; }
+    .ytl-time { width: 72px; }
+    .ytl-dialog { width: min(440px, 90vw); box-sizing: border-box; margin: auto; padding: 20px; border: 0; border-radius: 12px;
+      background: #212121; color: #fff; font-size: 14px; }
+    .ytl-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+    .ytl-dialog h2 { margin: 0 0 12px; font-size: 18px; }
+    .ytl-dialog p { margin: 0 0 12px; }
+    .ytl-dialog label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+    .ytl-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+    #ytl-toast { display: none; position: fixed; left: 50%; top: 72px; transform: translateX(-50%); z-index: 9999; padding: 12px 20px;
+      border-radius: 8px; background: #2b6b1f; color: #fff; font-size: 15px; }
+    #ytl-toast.ytl-error { background: #a8202a; }
+  `);
+
+  GM_registerMenuCommand('部屋ID・名前の設定', openSettings);
+
+  const tick = () => {
+    if (document.hidden) return;
+    placeBar();
+    scanCards();
+  };
+  tick();
+  setInterval(tick, 1000);
+  } // main
+})();
