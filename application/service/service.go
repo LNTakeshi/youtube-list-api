@@ -137,14 +137,15 @@ func (s *Service) Add(ctx context.Context, fetchResult *entity.FetchResult, user
 		doc, txErr := t.Get(s.fsCli.Collection("Room").Doc(s.roomID))
 		var getList *entity.GetList
 		if status.Code(txErr) == codes.NotFound {
-			getList, txErr = s.createRoom(ctx, t)
-			if txErr != nil {
-				return txErr
-			}
-		}
-		txErr = mapstructure.Decode(doc.Data(), &getList)
-		if txErr != nil {
+			// 部屋がまだ無い(期限切れで消えた)場合は新しく作る。保存は下のt.Setで行う
+			getList = entity.NewGetList(s.uUID)
+		} else if txErr != nil {
 			return failure.Wrap(txErr)
+		} else {
+			txErr = mapstructure.Decode(doc.Data(), &getList)
+			if txErr != nil {
+				return failure.Wrap(txErr)
+			}
 		}
 
 		getList.Data = append(getList.Data, e)

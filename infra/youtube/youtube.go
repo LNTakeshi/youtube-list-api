@@ -56,7 +56,8 @@ func (c Client) GetVideoInfo(urlString string) (*entity.FetchResult, error) {
 	js := struct {
 		Items []struct {
 			Snippet struct {
-				Title string `json:"title"`
+				Title        string `json:"title"`
+				ChannelTitle string `json:"channelTitle"`
 			} `json:"snippet"`
 			ContentDetails struct {
 				Duration string `json:"duration"`
@@ -64,8 +65,12 @@ func (c Client) GetVideoInfo(urlString string) (*entity.FetchResult, error) {
 		} `json:"items"`
 	}{}
 	err = json.Unmarshal(b, &js)
-	if err != nil || len(js.Items) == 0 {
+	if err != nil {
 		return nil, failure.Wrap(err)
+	}
+	if len(js.Items) == 0 {
+		// 動画が存在しない・非公開など
+		return nil, failure.New(errors.ErrFetchUrl)
 	}
 	fmt.Printf("%+v\n", js)
 	pe, err := period.Parse(js.Items[0].ContentDetails.Duration)
@@ -77,8 +82,9 @@ func (c Client) GetVideoInfo(urlString string) (*entity.FetchResult, error) {
 		return nil, failure.New(errors.ErrFetchUrl)
 	}
 	urlString = "https://www.youtube.com/watch?v=" + apiUrl.Query().Get("v")
+	title := js.Items[0].Snippet.Title + " - " + js.Items[0].Snippet.ChannelTitle
 	return &entity.FetchResult{
-		Title:  js.Items[0].Snippet.Title,
+		Title:  title,
 		Url:    urlString,
 		Length: int(du.Seconds()),
 	}, nil
