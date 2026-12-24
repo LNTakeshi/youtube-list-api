@@ -4,7 +4,7 @@
 // @homepageURL  https://github.com/LNTakeshi/youtube-list-api/tree/master/userscript
 // @updateURL    https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js
 // @downloadURL  https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js
-// @version      1.2.0
+// @version      1.3.0
 // @description  YouTubeの検索結果・動画ページから、lntk.info の部屋へ1押しで動画を送る
 // @match        https://www.youtube.com/*
 // @match        https://lntk.info/ytl/*
@@ -21,7 +21,8 @@
 (function () {
   'use strict';
 
-  const DEFAULT_ROOM_ID = ''; // 初回は⚙で設定してもらう
+  const DAY_START_HOUR = 9; // 日本時間でこの時刻までは前日の部屋に送る(深夜に日付を跨いでも同じ部屋を使うため)
+  const ROOM_ID_TTL = 12 * 60 * 60 * 1000; // 指定した部屋IDは、指定か最後の送信からこの時間で消す
   const DEFAULT_NAME = '';
   const API = 'https://lntk.info/youtube-list/api/youtubelist/';
 
@@ -67,7 +68,28 @@
   function main() {
 
   // ---- 設定 ----
-  const getRoomId = () => GM_getValue('roomId', DEFAULT_ROOM_ID);
+  // 日付の部屋ID(1月5日なら105、12月24日なら1224)。PCの時間帯によらず日本時間で決める
+  function dateRoomId() {
+    const d = new Date(Date.now() + (9 - DAY_START_HOUR) * 60 * 60 * 1000);
+    return `${d.getUTCMonth() + 1}${pad(d.getUTCDate())}`;
+  }
+
+  // ⚙で指定された部屋ID。未指定・期限切れなら空(期限を持たない1.2.0以前の設定も期限切れとして扱う)
+  function getCustomRoomId() {
+    const id = GM_getValue('roomId', '');
+    if (id && Date.now() >= GM_getValue('roomIdExpiresAt', 0)) {
+      setCustomRoomId('');
+      return '';
+    }
+    return id;
+  }
+
+  function setCustomRoomId(id) {
+    GM_setValue('roomIdExpiresAt', id ? Date.now() + ROOM_ID_TTL : 0);
+    GM_setValue('roomId', id);
+  }
+
+  const getRoomId = () => getCustomRoomId() || dateRoomId();
   const getName = () => GM_getValue('name', DEFAULT_NAME);
 
   // ---- 共通 ----
@@ -151,7 +173,6 @@
 
   async function send({ videoId, title = '', start = null, end = null }) {
     const roomId = getRoomId();
-    if (!roomId) throw new Error('部屋IDが未設定です。動画ページの⚙(またはTampermonkeyのメニュー)から設定してください');
     if (end !== null && end <= (start || 0)) throw new Error('終了位置は開始位置より後にしてください');
     const body = new URLSearchParams({
       username: getName(),
@@ -163,6 +184,7 @@
       room_id: roomId,
     });
     await request('POST', `${API}send`, body.toString());
+    if (GM_getValue('roomId', '') === roomId) setCustomRoomId(roomId); // 使っている間は期限を延ばす
     return roomId;
   }
 
@@ -257,21 +279,24 @@
   });
 
   function openSettings() {
-    const room = el('input', { type: 'text', value: getRoomId(), inputMode: 'numeric' });
+    const room = el('input', { type: 'text', value: getCustomRoomId(), inputMode: 'numeric', placeholder: `空欄なら日付(今は ${dateRoomId()})` });
     const name = el('input', { type: 'text', value: getName(), maxLength: 30, placeholder: '空欄可' });
     const save = el('button', {
       type: 'button', className: 'ytl-btn', textContent: '保存',
       onclick: () => {
         const id = room.value.normalize('NFKC').trim();
-        if (!/^\d+$/.test(id)) return toast('部屋IDは数字で入力してください', true);
-        GM_setValue('roomId', id);
+        if (!/^\d*$/.test(id)) return toast('部屋IDは数字で入力してください', true);
+        setCustomRoomId(id);
         GM_setValue('name', name.value.trim());
         dialog.close();
-        toast(`保存しました(部屋 ${id})`);
+        updateRoomLabel();
+        toast(`保存しました(部屋 ${getRoomId()})`);
       },
     });
     const dialog = openDialog('部屋に送る: 設定',
-      el('label', {}, '部屋ID', room), el('label', {}, '名前', name),
+      el('label', {}, '部屋ID', room),
+      el('p', { textContent: '指定した部屋IDは、最後に送ってから12時間で消え、日付の部屋に戻ります。日付は朝9時に切り替わります。' }),
+      el('label', {}, '名前', name),
       el('div', { className: 'ytl-row' }, save, cancelButton()));
   }
 
@@ -345,7 +370,13 @@
   // ---- 動画ページのバー ----
   const currentVideoId = () => videoIdFromUrl(location.href);
   const form = buildForm({ getVideoId: currentVideoId, withCurrentTime: true });
-  form.root.append(el('button', { type: 'button', className: 'ytl-btn ytl-sub', textContent: '⚙', title: '部屋ID・名前の設定', onclick: openSettings }));
+  const settingsButton = el('button', { type: 'button', className: 'ytl-btn ytl-sub', title: '部屋ID・名前の設定', onclick: openSettings });
+  form.root.append(settingsButton);
+  // 送り先は自動で変わるので、常に見えるようにしておく
+  function updateRoomLabel() {
+    const label = `⚙ 部屋 ${getRoomId()}`;
+    if (settingsButton.textContent !== label) settingsButton.textContent = label;
+  }
   const bar = el('div', { id: 'ytl-bar' }, form.root);
   isolateKeys(bar);
   let barVideoId = null;
@@ -403,6 +434,7 @@
 
   const tick = () => {
     if (document.hidden) return;
+    updateRoomLabel();
     placeBar();
     scanCards();
   };
