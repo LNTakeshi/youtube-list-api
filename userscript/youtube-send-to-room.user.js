@@ -4,7 +4,7 @@
 // @homepageURL  https://github.com/LNTakeshi/youtube-list-api/tree/master/userscript
 // @updateURL    https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js
 // @downloadURL  https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js
-// @version      1.3.0
+// @version      1.4.0
 // @description  YouTubeの検索結果・動画ページから、lntk.info の部屋へ1押しで動画を送る
 // @match        https://www.youtube.com/*
 // @match        https://lntk.info/ytl/*
@@ -171,14 +171,14 @@
     return uuid;
   }
 
-  async function send({ videoId, title = '', start = null, end = null }) {
+  async function send({ videoId, title = '', start = null, end = null, hidden = false }) {
     const roomId = getRoomId();
     if (end !== null && end <= (start || 0)) throw new Error('終了位置は開始位置より後にしてください');
     const body = new URLSearchParams({
       username: getName(),
       start: toHms(start || 0),
       end: toHms(end || 0), // 00:00:00 = 終了位置の指定なし
-      title: title.trim(),
+      title: (hidden ? '[HIDDEN]' : '') + title.trim(), // 部屋ページの「URLを隠す」と同じ印。一覧のURLをサーバーが伏せる
       url: `https://www.youtube.com/watch?v=${videoId}`,
       uuid: await getUuid(roomId),
       room_id: roomId,
@@ -198,7 +198,7 @@
       button.textContent = '送信中…';
       const roomId = await send(params);
       button.textContent = '✓ 送信済み';
-      toast(`部屋 ${roomId} に送りました`);
+      toast(`部屋 ${roomId} に${params.hidden ? 'URLを隠して' : ''}送りました`);
       setTimeout(() => { button.textContent = label; button.disabled = false; }, 3000);
       return true;
     } catch (e) {
@@ -214,7 +214,20 @@
     const title = el('input', { type: 'text', className: 'ytl-title', placeholder: 'タイトル(空欄なら自動)' });
     const start = el('input', { type: 'text', className: 'ytl-time', placeholder: '最初' });
     const end = el('input', { type: 'text', className: 'ytl-time', placeholder: '最後' });
-    const clear = () => { title.value = start.value = end.value = ''; };
+    const hide = el('button', {
+      type: 'button', className: 'ytl-btn ytl-sub ytl-hide', title: '部屋の一覧でURLを見えなくする(タイトルは表示されます)',
+      onclick: () => setHidden(!isHidden()),
+    });
+    const isHidden = () => hide.getAttribute('aria-pressed') === 'true';
+    function setHidden(on) {
+      hide.setAttribute('aria-pressed', String(on));
+      hide.textContent = on ? '✓ URLを隠す' : 'URLを隠す';
+    }
+    const clear = () => {
+      title.value = start.value = end.value = '';
+      setHidden(false);
+    };
+    clear();
 
     const nowButton = (input) => el('button', {
       type: 'button', className: 'ytl-btn ytl-sub', textContent: '今', title: '現在の再生位置を入れる',
@@ -233,7 +246,7 @@
         const id = getVideoId();
         const ok = await sendWithButton(submit, () => {
           if (!id) throw new Error('動画を特定できませんでした');
-          return { videoId: id, title: title.value, start: parseTime(start.value, '開始位置'), end: parseTime(end.value, '終了位置') };
+          return { videoId: id, title: title.value, start: parseTime(start.value, '開始位置'), end: parseTime(end.value, '終了位置'), hidden: isHidden() };
         });
         if (!ok) return;
         if (getVideoId() === id) clear(); // 送信中に別の動画へ移っていたら、その入力は残す
@@ -242,7 +255,7 @@
     });
 
     const timeField = (label, input) => el('span', { className: 'ytl-field' }, label, input, ...(withCurrentTime ? [nowButton(input)] : []));
-    const root = el('div', { className: 'ytl-form' }, title, timeField('開始', start), timeField('終了', end), submit);
+    const root = el('div', { className: 'ytl-form' }, title, timeField('開始', start), timeField('終了', end), hide, submit);
     return { root, clear };
   }
 
@@ -409,6 +422,8 @@
     .ytl-btn:disabled { background: #49622f; cursor: default; }
     .ytl-sub { background: #555; padding: 0 10px; }
     .ytl-sub:hover { background: #777; }
+    .ytl-hide[aria-pressed="true"] { background: #b45309; }
+    .ytl-hide[aria-pressed="true"]:hover { background: #d97706; }
     #ytl-bar { margin: 10px 0; font-size: 13px; color: var(--yt-spec-text-primary, #888); }
     #ytl-bar.ytl-float { position: fixed; left: 16px; bottom: 16px; z-index: 2000; width: 300px; margin: 0; padding: 10px;
       border-radius: 12px; background: #212121; color: #fff; }
