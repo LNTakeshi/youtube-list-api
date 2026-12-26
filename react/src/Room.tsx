@@ -392,14 +392,14 @@ const Room = () => {
           form={form}
           onFinish={send}
           initialValues={{
-            name: localStorage.getItem('name') ?? ''
+            name: (localStorage.getItem('name') ?? '').slice(0, 20)
           }}
           validateTrigger="onFinish"
         >
           <Row gutter={16}>
             <Col span={10}>
               <Form.Item name="name" label="名前(空欄可)">
-                <Input maxLength={30} disabled={sending} />
+                <Input maxLength={20} disabled={sending} />
               </Form.Item>
             </Col>
             <Col span={10}>

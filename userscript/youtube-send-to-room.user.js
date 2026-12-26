@@ -4,7 +4,7 @@
 // @homepageURL  https://github.com/LNTakeshi/youtube-list-api/tree/master/userscript
 // @updateURL    https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js
 // @downloadURL  https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js
-// @version      1.4.0
+// @version      1.5.0
 // @description  YouTubeの検索結果・動画ページから、lntk.info の部屋へ1押しで動画を送る
 // @match        https://www.youtube.com/*
 // @match        https://lntk.info/ytl/*
@@ -24,6 +24,8 @@
   const DAY_START_HOUR = 9; // 日本時間でこの時刻までは前日の部屋に送る(深夜に日付を跨いでも同じ部屋を使うため)
   const ROOM_ID_TTL = 12 * 60 * 60 * 1000; // 指定した部屋IDは、指定か最後の送信からこの時間で消す
   const DEFAULT_NAME = '';
+  const NAME_MAX = 20; // サーバーの上限(send.go)。超えると送信がエラーになる
+  const TITLE_MAX = 90; // サーバーの上限は100文字。先頭に付ける[HIDDEN]の分を空けておく
   const API = 'https://lntk.info/youtube-list/api/youtubelist/';
 
   // ---- 部屋ページ側: uuidを揃える(同じuuidなら、送った動画を部屋ページから削除できる) ----
@@ -90,7 +92,7 @@
   }
 
   const getRoomId = () => getCustomRoomId() || dateRoomId();
-  const getName = () => GM_getValue('name', DEFAULT_NAME);
+  const getName = () => GM_getValue('name', DEFAULT_NAME).slice(0, NAME_MAX); // 以前の版や部屋ページの長い名前が残っている場合がある
 
   // ---- 共通 ----
   // YouTubeはTrusted TypesでinnerHTMLを禁止しているため、要素は必ずこれで組み立てる
@@ -163,7 +165,8 @@
   async function getUuid(roomId) {
     const saved = GM_getValue('uuid', '');
     if (saved) return saved;
-    const q = new URLSearchParams({ room_id: roomId, lastUpdateDate: new Date().toISOString() });
+    // 今の時刻を渡すと「前回から変化なし」とみなされ、動画がある部屋ではuuidが返らない
+    const q = new URLSearchParams({ room_id: roomId, lastUpdateDate: new Date(0).toISOString() });
     const res = await request('GET', `${API}getList?${q}`);
     const uuid = res && res.privateInfo && res.privateInfo.uuid;
     if (!uuid) throw new Error('送信用IDを取得できませんでした');
@@ -209,9 +212,10 @@
     }
   }
 
-  // ---- 入力フォーム(動画ページのバーと、一覧の「詳細」で共用) ----
-  function buildForm({ getVideoId, withCurrentTime, onSent }) {
-    const title = el('input', { type: 'text', className: 'ytl-title', placeholder: 'タイトル(空欄なら自動)' });
+  // ---- 入力フォーム(動画ページのバーと、一覧の「✎」で共用) ----
+  // inBar: 動画ページのバー用。入力欄を折りたためるようにし、「今」ボタンを付ける
+  function buildForm({ getVideoId, inBar, onSent }) {
+    const title = el('input', { type: 'text', className: 'ytl-title', placeholder: 'タイトル(空欄なら自動)', maxLength: TITLE_MAX });
     const start = el('input', { type: 'text', className: 'ytl-time', placeholder: '最初' });
     const end = el('input', { type: 'text', className: 'ytl-time', placeholder: '最後' });
     const hide = el('button', {
@@ -223,10 +227,32 @@
       hide.setAttribute('aria-pressed', String(on));
       hide.textContent = on ? '✓ URLを隠す' : 'URLを隠す';
     }
+
+    const fields = el('div', { className: 'ytl-fields' });
+    const toggle = el('button', {
+      type: 'button', className: 'ytl-btn ytl-sub', title: 'タイトル・開始終了位置の入力欄を開閉する',
+      onclick: () => {
+        setOpen(fields.hidden);
+        GM_setValue('formOpen', !fields.hidden);
+      },
+    });
+    function setOpen(open) {
+      fields.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+      updateToggle();
+    }
+    // 畳んだまま入力が残っているのに気づけるよう、印を付ける
+    function updateToggle() {
+      const filled = [title, start, end].some((input) => input.value.trim());
+      toggle.textContent = fields.hidden ? `詳細${filled ? ' ●' : ''} ▼` : '詳細 ▲';
+    }
+
     const clear = () => {
       title.value = start.value = end.value = '';
       setHidden(false);
+      updateToggle();
     };
+    setOpen(!inBar || GM_getValue('formOpen', false));
     clear();
 
     const nowButton = (input) => el('button', {
@@ -248,15 +274,21 @@
           if (!id) throw new Error('動画を特定できませんでした');
           return { videoId: id, title: title.value, start: parseTime(start.value, '開始位置'), end: parseTime(end.value, '終了位置'), hidden: isHidden() };
         });
-        if (!ok) return;
+        if (!ok) {
+          if (start.value || end.value) setOpen(true); // 時間の入力が原因かもしれないので、畳んでいたら見せる
+          return;
+        }
         if (getVideoId() === id) clear(); // 送信中に別の動画へ移っていたら、その入力は残す
         if (onSent) onSent();
       },
     });
 
-    const timeField = (label, input) => el('span', { className: 'ytl-field' }, label, input, ...(withCurrentTime ? [nowButton(input)] : []));
-    const root = el('div', { className: 'ytl-form' }, title, timeField('開始', start), timeField('終了', end), hide, submit);
-    return { root, clear };
+    const timeField = (label, input) => el('span', { className: 'ytl-field' }, label, input, ...(inBar ? [nowButton(input)] : []));
+    fields.append(title, timeField('開始', start), timeField('終了', end));
+    const actions = el('div', { className: 'ytl-actions' }, submit, hide, ...(inBar ? [toggle] : []));
+    // バーでは、入力欄を開閉してもボタンの位置が動かないよう、ボタンを上に置く
+    const root = el('div', { className: 'ytl-form' }, ...(inBar ? [actions, fields] : [fields, actions]));
+    return { root, actions, clear };
   }
 
   // ---- ダイアログ ----
@@ -293,7 +325,7 @@
 
   function openSettings() {
     const room = el('input', { type: 'text', value: getCustomRoomId(), inputMode: 'numeric', placeholder: `空欄なら日付(今は ${dateRoomId()})` });
-    const name = el('input', { type: 'text', value: getName(), maxLength: 30, placeholder: '空欄可' });
+    const name = el('input', { type: 'text', value: getName(), maxLength: NAME_MAX, placeholder: '空欄可' });
     const save = el('button', {
       type: 'button', className: 'ytl-btn', textContent: '保存',
       onclick: () => {
@@ -314,7 +346,7 @@
   }
 
   function openDetail(videoId, videoTitle) {
-    const form = buildForm({ getVideoId: () => videoId, withCurrentTime: false, onSent: () => dialog.close() });
+    const form = buildForm({ getVideoId: () => videoId, inBar: false, onSent: () => dialog.close() });
     const dialog = openDialog('部屋に送る', el('p', { textContent: videoTitle }), form.root,
       el('div', { className: 'ytl-row' }, cancelButton()));
   }
@@ -382,9 +414,9 @@
 
   // ---- 動画ページのバー ----
   const currentVideoId = () => videoIdFromUrl(location.href);
-  const form = buildForm({ getVideoId: currentVideoId, withCurrentTime: true });
+  const form = buildForm({ getVideoId: currentVideoId, inBar: true });
   const settingsButton = el('button', { type: 'button', className: 'ytl-btn ytl-sub', title: '部屋ID・名前の設定', onclick: openSettings });
-  form.root.append(settingsButton);
+  form.actions.append(settingsButton);
   // 送り先は自動で変わるので、常に見えるようにしておく
   function updateRoomLabel() {
     const label = `⚙ 部屋 ${getRoomId()}`;
@@ -427,7 +459,9 @@
     #ytl-bar { margin: 10px 0; font-size: 13px; color: var(--yt-spec-text-primary, #888); }
     #ytl-bar.ytl-float { position: fixed; left: 16px; bottom: 16px; z-index: 2000; width: 300px; margin: 0; padding: 10px;
       border-radius: 12px; background: #212121; color: #fff; }
-    .ytl-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .ytl-form { display: flex; flex-direction: column; gap: 8px; }
+    .ytl-fields, .ytl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .ytl-fields[hidden] { display: none; }
     .ytl-field { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
     #ytl-bar input, .ytl-dialog input { box-sizing: border-box; height: 32px; padding: 0 8px; border: 1px solid #777; border-radius: 6px;
       background: #fff; color: #111; font-size: 13px; }
