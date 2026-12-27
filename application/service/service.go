@@ -86,6 +86,28 @@ func (s *Service) GetRoom(ctx context.Context) (*entity.GetList, string, error) 
 	return getList, s.uUID, nil
 }
 
+// FindRoom は部屋を作らずに読む。部屋がなければnilを返す。
+// 見るだけの人が部屋の主(MasterID)になるのを防ぐため、GetRoomとは分けている
+func (s *Service) FindRoom(ctx context.Context) (*entity.GetList, error) {
+	var getList *entity.GetList
+	if b, err := s.redis.Get(ctx, s.roomID).Bytes(); err == nil {
+		if err = json.Unmarshal(b, &getList); err == nil && getList != nil {
+			return getList, nil
+		}
+	}
+	doc, err := s.fsCli.Collection("Room").Doc(s.roomID).Get(ctx)
+	if status.Code(err) == codes.NotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, failure.Wrap(err)
+	}
+	if err = mapstructure.Decode(doc.Data(), &getList); err != nil {
+		return nil, failure.Wrap(err)
+	}
+	return getList, nil
+}
+
 func (s *Service) createRoom(ctx context.Context, t *firestore.Transaction) (*entity.GetList, error) {
 	getList := entity.NewGetList(s.uUID)
 	if err := t.Create(s.fsCli.Collection("Room").Doc(s.roomID), getList); err != nil {
@@ -219,6 +241,7 @@ func (s *Service) SetCurrentIndex(ctx context.Context, indexStr string) error {
 			return failure.New(errors.ErrBadRequest)
 		}
 		getList.Info.CurrentIndex = index
+		getList.Info.CurrentStartedAt = time.Now()
 		getList.PrivateInfo.LastUpdateDate = time.Now()
 		txErr = t.Set(s.fsCli.Collection("Room").Doc(s.roomID), getList)
 		if txErr != nil {

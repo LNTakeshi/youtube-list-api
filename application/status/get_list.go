@@ -34,16 +34,18 @@ type PrivateInfo struct {
 type Info struct {
 	CurrentIndex int  `json:"currentIndex"`
 	NeedUpdate   bool `json:"needUpdate"`
+	Playing      bool `json:"playing"`
+	WaitSeconds  int  `json:"waitSeconds"`
 }
 
 func NewGetList(r *http.Request, e *entity.GetList, uuid string, lastUpdateDate time.Time) GetList {
 	if len(e.Data) > 0 && e.PrivateInfo.LastUpdateDate.Before(lastUpdateDate) {
-		return GetList{Data: []Data{}, Info: NewInfo(e.Info, false)}
+		return GetList{Data: []Data{}, Info: NewInfo(e, false)}
 	}
 	return GetList{
 		Data:        NewData(r, e, uuid),
 		PrivateInfo: NewPrivateInfo(e, uuid),
-		Info:        NewInfo(e.Info, true),
+		Info:        NewInfo(e, true),
 	}
 }
 
@@ -80,6 +82,13 @@ func NewPrivateInfo(getList *entity.GetList, uuid string) PrivateInfo {
 	return st
 }
 
-func NewInfo(e entity.Info, needUpdate bool) Info {
-	return Info{CurrentIndex: e.CurrentIndex, NeedUpdate: needUpdate}
+func NewInfo(e *entity.GetList, needUpdate bool) Info {
+	now := time.Now()
+	_, seconds := e.Waiting(now)
+	return Info{
+		CurrentIndex: e.Info.CurrentIndex,
+		NeedUpdate:   needUpdate,
+		Playing:      e.CurrentRemainingSeconds(now) > 0,
+		WaitSeconds:  seconds,
+	}
 }

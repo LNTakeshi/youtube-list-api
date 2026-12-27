@@ -20,12 +20,13 @@ Go、React(craco)、Firestore、Redis、Cloud Run。
 | `userscript/` | YouTubeから部屋へ送るTampermonkeyスクリプト |
 
 - 部屋: `https://lntk.info/ytl/room/<部屋ID>`
-- API: `https://lntk.info/youtube-list/api/youtubelist/`(`getList` はGET、`send`・`remove`・`setCurrentIndex` はPOST)
+- API: `https://lntk.info/youtube-list/api/youtubelist/`(`getList`・`getStatus` はGET、`send`・`remove`・`setCurrentIndex` はPOST)
 
 ## 仕様で気をつけること
-- `getList` は部屋がなければ作る。最初に作った人のuuidが `MasterID`(再生アプリに入れるキー)になるので、「見るだけ」のつもりで呼ばない。
+- `getList` は部屋がなければ作る。最初に作った人のuuidが `MasterID`(再生アプリに入れるキー)になるので、「見るだけ」のつもりで呼ばない。見るだけなら、部屋を作らない `getStatus` を使う。
 - `getList` は `lastUpdateDate` 以降に変化がないと、一覧もuuidも空で返す(「変化なし」)。確実に受け取るには古い時刻を渡す。
 - 部屋は最後の送信から3日で期限切れになる。`send` は、部屋がなくても作れるようにしておく。
+- 「約◯分後」は `entity.GetList` の `Waiting` で計算し、部屋ページとスクリプトの両方が使う。再生アプリが曲の読み込み時に送る `setCurrentIndex` の時刻を曲の開始とみなす。アプリの自動スキップは考慮しない。
 - 削除は `Deleted` を立てるだけで、配列からは消さない。`CurrentIndex` と `remove` の `index` は配列の位置を指すので、並べ替えや詰め直しをしない。
 - タイトルの先頭が `[HIDDEN]` の動画は、User-Agentに `Unity` を含む相手以外にはURLを伏せて返す。
 - 文字数の上限は `send.go` の `SendArgs`(名前20、タイトル100)。画面とスクリプトの `maxLength` を合わせる。
@@ -34,7 +35,7 @@ Go、React(craco)、Firestore、Redis、Cloud Run。
 
 ## 開発
 - 準備: `make install`、`make npm-install`
-- 確認: `go build ./...`、`go vet ./...`、`cd react && npx tsc --noEmit`。自動テストはない。`react/build` と `react-ddr/dist` がないとGoのビルドが通らない。
+- 確認: `go build ./...`、`go vet ./...`、`cd react && npx tsc --noEmit`。自動テストは `go test ./domain/...` だけ。`react/build` と `react-ddr/dist` がないとGoのビルドが通らない。
 - `make start` での起動にはFirestoreなどのエミュレータが要るが、まだ揃っていない。
 - yt-dlpのバージョンは `infra/youtube-dl/Dockerfile` に固定。更新時は `ARG` とダウンロードURLの両方を直す。
 

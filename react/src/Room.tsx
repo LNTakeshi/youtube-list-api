@@ -107,6 +107,7 @@ type GetResponse = {
   info: {
     currentIndex: number;
     needUpdate: boolean;
+    waitSeconds: number;
     calcTime: string;
   };
 };
@@ -267,25 +268,7 @@ const Room = () => {
         res.data.data = d.data;
       }
 
-      const difftime = res.data.data
-        .slice(0, res.data.data.length - res.data.info.currentIndex - 1)
-        .reduce(
-          (acc, v) => {
-            if (v.deleted) {
-              return acc;
-            }
-            const times = v.length.split(':');
-            acc[0] += parseInt(times[0], 10);
-            acc[1] += parseInt(times[1], 10);
-            acc[2] += parseInt(times[2], 10);
-            return acc;
-          },
-          [0, 0, 0]
-        );
-      const calctime = moment()
-        .add(difftime[0], 'hours')
-        .add(difftime[1], 'minutes')
-        .add(difftime[2], 'seconds');
+      const calctime = moment().add(res.data.info.waitSeconds, 'seconds');
       res.data.info.calcTime = `約${calctime.diff(
         moment(),
         'minutes'

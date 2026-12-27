@@ -45,6 +45,9 @@ func RegisterUsecase(m *mux.Router, base *util.UsecaseBase) {
 	usecase := &Usecase{FuncName: "/youtube-list/api/youtubelist/getList", UsecaseBase: base}
 	usecase.HandlerFunc = usecase.GetList
 	usecaseList = append(usecaseList, usecase)
+	usecase = &Usecase{FuncName: "/youtube-list/api/youtubelist/getStatus", UsecaseBase: base}
+	usecase.HandlerFunc = usecase.GetStatus
+	usecaseList = append(usecaseList, usecase)
 	usecase = &Usecase{FuncName: "/youtube-list/api/youtubelist/send", UsecaseBase: base}
 	usecase.HandlerFunc = usecase.Send
 	usecaseList = append(usecaseList, usecase)

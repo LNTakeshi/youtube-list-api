@@ -4,7 +4,7 @@
 // @homepageURL  https://github.com/LNTakeshi/youtube-list-api/tree/master/userscript
 // @updateURL    https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js
 // @downloadURL  https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js
-// @version      1.5.0
+// @version      1.6.0
 // @description  YouTubeの検索結果・動画ページから、lntk.info の部屋へ1押しで動画を送る
 // @match        https://www.youtube.com/*
 // @match        https://lntk.info/ytl/*
@@ -24,6 +24,8 @@
   const DAY_START_HOUR = 9; // 日本時間でこの時刻までは前日の部屋に送る(深夜に日付を跨いでも同じ部屋を使うため)
   const ROOM_ID_TTL = 12 * 60 * 60 * 1000; // 指定した部屋IDは、指定か最後の送信からこの時間で消す
   const DEFAULT_NAME = '';
+  const SHORT_SECONDS = 30; // この長さ以下の動画は、自分が続けて入れても確認しない
+  const STATUS_INTERVAL = 30 * 1000; // 部屋の状況を読み直す間隔(部屋ページと同じ)
   const NAME_MAX = 20; // サーバーの上限(send.go)。超えると送信がエラーになる
   const TITLE_MAX = 90; // サーバーの上限は100文字。先頭に付ける[HIDDEN]の分を空けておく
   const API = 'https://lntk.info/youtube-list/api/youtubelist/';
@@ -142,14 +144,14 @@
   }
 
   // ---- API ----
-  function request(method, url, data) {
+  function request(method, url, data, timeout = 20000) {
     return new Promise((resolve, reject) => {
       GM_xmlhttpRequest({
         method,
         url,
         data,
         headers: data ? { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' } : {},
-        timeout: 20000,
+        timeout,
         onload: (r) => {
           let json = null;
           try { json = JSON.parse(r.responseText); } catch (_) { /* 本文なし・HTMLの場合 */ }
@@ -174,16 +176,69 @@
     return uuid;
   }
 
+  // 同じ動画がもう入っていて、確認したほうがよければその情報を返す。
+  // 「URLを隠す」で送られた動画は、サーバーがURLを伏せるので対象にならない
+  async function findDuplicate({ roomId, uuid, videoId, start, end }) {
+    let res;
+    try {
+      const q = new URLSearchParams({ room_id: roomId, uuid, lastUpdateDate: new Date(0).toISOString() });
+      res = await request('GET', `${API}getList?${q}`, undefined, 5000);
+    } catch (_) {
+      return null; // お知らせのために送信を止めない
+    }
+    const list = ((res && res.data) || []).map((d, index) => ({ ...d, index })).filter((d) => !d.deleted);
+    const from = start || 0;
+    const to = end === null ? Infinity : end;
+    const same = list.filter((d) => videoIdFromUrl(d.url) === videoId && from < d.end && d.start < to); // 範囲が重ならなければ別の動画とみなす
+    const last = same[same.length - 1];
+    if (!last) return null;
+
+    const mine = last.removable && last.username === getName(); // 部屋の主は全員の分を削除できるので、名前も見る
+    // 前の分が途中で切られていて、今回が最後までのときは、今回の長さが分からないので短いとはみなさない
+    const length = end !== null ? end - from : last.isEndCut ? Infinity : last.end - from;
+    const consecutive = list[list.length - 1] === last;
+    if (mine && consecutive && length <= SHORT_SECONDS && last.end - last.start <= SHORT_SECONDS) return null;
+
+    const { currentIndex, playing } = res.info;
+    return {
+      who: mine ? '自分' : last.username ? `${last.username}さん` : '名前なしの人',
+      before: list.filter((d) => d.index > last.index).length + 1,
+      state: last.index > currentIndex ? 'まだ再生前' : last.index === currentIndex && playing ? '再生中' : '再生済み',
+    };
+  }
+
+  function confirmDuplicate({ who, before, state }) {
+    return new Promise((resolve) => {
+      let ok = false;
+      const yes = el('button', {
+        type: 'button', className: 'ytl-btn', textContent: 'それでも送る',
+        onclick: () => { ok = true; dialog.close(); },
+      });
+      const no = el('button', { type: 'button', className: 'ytl-btn ytl-sub', textContent: 'やめる', onclick: () => dialog.close() });
+      const dialog = openDialog('同じ動画が入っています',
+        el('p', { textContent: `この動画は、${who}がもう入れています(${before}本前・${state})。` }),
+        el('p', { textContent: '本当にもう一度入れますか？' }),
+        el('div', { className: 'ytl-row' }, yes, no));
+      dialog.addEventListener('close', () => resolve(ok));
+    });
+  }
+
+  // 送った部屋IDを返す。重複の確認で「やめる」を選んだらnull
   async function send({ videoId, title = '', start = null, end = null, hidden = false }) {
     const roomId = getRoomId();
     if (end !== null && end <= (start || 0)) throw new Error('終了位置は開始位置より後にしてください');
+    const uuid = await getUuid(roomId);
+    if (GM_getValue('dupCheck', true)) {
+      const dup = await findDuplicate({ roomId, uuid, videoId, start, end });
+      if (dup && !(await confirmDuplicate(dup))) return null;
+    }
     const body = new URLSearchParams({
       username: getName(),
       start: toHms(start || 0),
       end: toHms(end || 0), // 00:00:00 = 終了位置の指定なし
       title: (hidden ? '[HIDDEN]' : '') + title.trim(), // 部屋ページの「URLを隠す」と同じ印。一覧のURLをサーバーが伏せる
       url: `https://www.youtube.com/watch?v=${videoId}`,
-      uuid: await getUuid(roomId),
+      uuid,
       room_id: roomId,
     });
     await request('POST', `${API}send`, body.toString());
@@ -200,6 +255,12 @@
       const params = getParams();
       button.textContent = '送信中…';
       const roomId = await send(params);
+      if (!roomId) {
+        button.textContent = label;
+        button.disabled = false;
+        return false;
+      }
+      refreshStatus();
       button.textContent = '✓ 送信済み';
       toast(`部屋 ${roomId} に${params.hidden ? 'URLを隠して' : ''}送りました`);
       setTimeout(() => { button.textContent = label; button.disabled = false; }, 3000);
@@ -326,6 +387,7 @@
   function openSettings() {
     const room = el('input', { type: 'text', value: getCustomRoomId(), inputMode: 'numeric', placeholder: `空欄なら日付(今は ${dateRoomId()})` });
     const name = el('input', { type: 'text', value: getName(), maxLength: NAME_MAX, placeholder: '空欄可' });
+    const dupCheck = el('input', { type: 'checkbox', checked: GM_getValue('dupCheck', true) });
     const save = el('button', {
       type: 'button', className: 'ytl-btn', textContent: '保存',
       onclick: () => {
@@ -333,6 +395,7 @@
         if (!/^\d*$/.test(id)) return toast('部屋IDは数字で入力してください', true);
         setCustomRoomId(id);
         GM_setValue('name', name.value.trim());
+        GM_setValue('dupCheck', dupCheck.checked);
         dialog.close();
         updateRoomLabel();
         toast(`保存しました(部屋 ${getRoomId()})`);
@@ -342,6 +405,7 @@
       el('label', {}, '部屋ID', room),
       el('p', { textContent: '指定した部屋IDは、最後に送ってから12時間で消え、日付の部屋に戻ります。日付は朝9時に切り替わります。' }),
       el('label', {}, '名前', name),
+      el('label', { className: 'ytl-check' }, dupCheck, '同じ動画がもう入っていたら、送る前に確認する'),
       el('div', { className: 'ytl-row' }, save, cancelButton()));
   }
 
@@ -422,6 +486,36 @@
     const label = `⚙ 部屋 ${getRoomId()}`;
     if (settingsButton.textContent !== label) settingsButton.textContent = label;
   }
+  // ---- 部屋の状況(再生中の動画・残り本数・待ち時間) ----
+  // getListは部屋がないと作ってしまい、見ただけの人が部屋の主になるので、専用のgetStatusを使う
+  const statusLine = el('div', { className: 'ytl-status', hidden: true });
+  form.root.append(statusLine);
+  let statusAt = 0;
+  let statusRoomId = '';
+  async function refreshStatus() {
+    const roomId = getRoomId();
+    if (roomId !== statusRoomId) statusLine.hidden = true; // 前の部屋の状況を残さない
+    statusAt = Date.now();
+    statusRoomId = roomId;
+    let text = '';
+    try {
+      text = statusText(await request('GET', `${API}getStatus?${new URLSearchParams({ room_id: roomId })}`));
+    } catch (_) { /* 読めないときは何も出さない */ }
+    if (roomId !== statusRoomId) return; // 待っている間に部屋が変わった
+    statusLine.textContent = text;
+    statusLine.hidden = !text;
+  }
+
+  function statusText(s) {
+    if (!s) return '';
+    if (!s.exists || (s.currentIndex < 0 && !s.waitingCount)) return 'まだ動画は入っていません';
+    const min = Math.round(s.waitSeconds / 60);
+    if (s.currentIndex < 0) return `再生待ち ${s.waitingCount}本(合計 約${min}分)`;
+    const at = new Date(Date.now() + s.waitSeconds * 1000);
+    const wait = s.waitSeconds < 30 ? '今送るとすぐ再生' : `今送ると約${min}分後(${at.getHours()}:${pad(at.getMinutes())}頃)`;
+    return [...(s.playing ? [`▶ ${s.currentTitle}`] : []), `残り${s.waitingCount}本`, wait].join(' ／ ');
+  }
+
   const bar = el('div', { id: 'ytl-bar' }, form.root);
   isolateKeys(bar);
   let barVideoId = null;
@@ -474,6 +568,10 @@
     .ytl-dialog p { margin: 0 0 12px; }
     .ytl-dialog label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
     .ytl-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+    .ytl-dialog label.ytl-check { flex-direction: row; align-items: center; gap: 8px; }
+    .ytl-dialog .ytl-check input { width: 16px; height: 16px; margin: 0; }
+    .ytl-status { line-height: 1.5; overflow-wrap: anywhere; }
+    .ytl-status[hidden] { display: none; }
     #ytl-toast { display: none; position: fixed; left: 50%; top: 72px; transform: translateX(-50%); z-index: 9999; padding: 12px 20px;
       border-radius: 8px; background: #2b6b1f; color: #fff; font-size: 15px; }
     #ytl-toast.ytl-error { background: #a8202a; }
@@ -485,6 +583,7 @@
     if (document.hidden) return;
     updateRoomLabel();
     placeBar();
+    if (bar.isConnected && (Date.now() - statusAt >= STATUS_INTERVAL || getRoomId() !== statusRoomId)) refreshStatus();
     scanCards();
   };
   tick();

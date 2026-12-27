@@ -42,7 +42,34 @@ type PrivateInfo struct {
 }
 
 type Info struct {
-	CurrentIndex int
+	CurrentIndex     int
+	CurrentStartedAt time.Time // CurrentIndexの動画の再生が始まった時刻。記録のない古い部屋ではゼロ値
+}
+
+// CurrentRemainingSeconds は再生中の動画の残り秒数。再生中でない・分からない場合は0
+func (e *GetList) CurrentRemainingSeconds(now time.Time) int {
+	i := e.Info.CurrentIndex
+	if i < 0 || i >= len(e.Data) || e.Data[i].Deleted || e.Info.CurrentStartedAt.IsZero() {
+		return 0
+	}
+	remaining := e.Data[i].Length - int(now.Sub(e.Info.CurrentStartedAt).Seconds())
+	if remaining < 0 {
+		return 0
+	}
+	return remaining
+}
+
+// Waiting は、まだ再生されていない動画の本数と、今送った動画が再生されるまでのおおよその秒数
+func (e *GetList) Waiting(now time.Time) (count int, seconds int) {
+	seconds = e.CurrentRemainingSeconds(now)
+	for i := e.Info.CurrentIndex + 1; i < len(e.Data); i++ {
+		if e.Data[i].Deleted {
+			continue
+		}
+		count++
+		seconds += e.Data[i].Length
+	}
+	return count, seconds
 }
 
 func NewGetList(masterID string) *GetList {
