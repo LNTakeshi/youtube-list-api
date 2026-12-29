@@ -44,6 +44,7 @@ Go、React(craco)、Firestore、Redis、Cloud Run。
 2. `react/` を変えたら `make build`。`docker-deploy` はReactをビルドせず、`react/build` はGit管理外なので、忘れると古い画面のまま出る。`react-ddr/` を変えたら、そこで `npm run build`。
 3. `make docker-deploy`(イメージのビルドからCloud Runへの反映まで。環境変数はSecret Managerから読む)。
 4. 実在する動画を送って200が返るか確認する。すべて「URLが取得できなかった」になるときは、Secret Managerの `youtube-api-key` を疑う。
+5. Secret Managerのキーを更新したときは、デプロイして4の確認が済んでから、古い版を破棄する(`gcloud secrets versions destroy <版> --secret=<名前>`)。無料枠は月6個分で、6種類×1版でちょうど使い切る。無効化だけでは課金が続く。破棄は元に戻せないので、対象の版を持ち主に確認する。
 
 ## userscript
 - `master` にプッシュすると公開される。直したら `@version` を上げる(上げないと利用者に自動更新が届かない)。
