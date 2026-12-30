@@ -20,7 +20,7 @@ Go、React(craco)、Firestore、Redis、Cloud Run。
 | `userscript/` | YouTubeから部屋へ送るTampermonkeyスクリプト |
 
 - 部屋: `https://lntk.info/ytl/room/<部屋ID>`
-- 紹介ページ: `https://lntk.info/guide`(`/ytl/guide` へ転送。`react/src/Guide.tsx`)。スクリプトの導入手順やボタンの名前を変えたら、ここも直す。導入済みかは、スクリプトが `<html>` に付ける `data-ytl-script` で見分ける
+- 紹介ページ: `https://lntk.info/guide`(`/ytl/guide` へ転送。`react/src/Guide.tsx`)。スクリプトの導入手順やボタンの名前を変えたら、ここも直す。導入済みかは、スクリプトが `<html>` に付ける `data-ytl-script` で見分ける。画像は `react/public/guide-img/`(差し替えるときはファイル名も変える。古いものが長くキャッシュされる)。
 - API: `https://lntk.info/youtube-list/api/youtubelist/`(`getList`・`getStatus` はGET、`send`・`remove`・`setCurrentIndex` はPOST)
 
 ## 仕様で気をつけること

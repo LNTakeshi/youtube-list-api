@@ -1,38 +1,47 @@
 import { blue, green } from '@ant-design/colors';
 import { css } from '@linaria/core';
-import {
-  Alert,
-  Button,
-  Card,
-  notification,
-  Radio,
-  Space,
-  Typography
-} from 'antd';
+import { Alert, Button, Card, notification, Radio, Typography } from 'antd';
 import { Content } from 'antd/lib/layout/layout';
 import React, { ReactNode, useEffect, useState } from 'react';
 import { isEdge, isFirefox, isMobile } from 'react-device-detect';
 import { Link } from 'react-router-dom';
 import { ChangeColorButton, useChangeColor } from './Home';
 
-const { Title, Paragraph, Text } = Typography;
+const { Title, Text } = Typography;
 
 const SCRIPT_URL =
   'https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js';
 const README_URL =
   'https://github.com/LNTakeshi/youtube-list-api/tree/master/userscript';
 
+// 差し替えるときは、古い画像が長くキャッシュされるのでファイル名も変える
+const IMG = process.env.PUBLIC_URL + '/guide-img/';
+
 type Browser = 'chrome' | 'edge' | 'firefox';
-const BROWSERS: { [k in Browser]: { label: string; store: string } } = {
+const BROWSERS: {
+  [k in Browser]: {
+    label: string;
+    store: string;
+    addButton?: string; // 確かめられたものだけ書く
+    settings?: string; // スクリプトの実行に許可が要るブラウザの、Tampermonkeyの設定画面
+    devMode?: string;
+  };
+} = {
   chrome: {
     label: 'Chrome',
     store:
-      'https://chromewebstore.google.com/detail/dhdgffkkebhmkfjojejmpbldmpobfkfo'
+      'https://chromewebstore.google.com/detail/dhdgffkkebhmkfjojejmpbldmpobfkfo',
+    addButton: 'Chrome に追加',
+    settings: 'chrome://extensions/?id=dhdgffkkebhmkfjojejmpbldmpobfkfo',
+    devMode: 'デベロッパー モード'
   },
   edge: {
     label: 'Edge',
     store:
-      'https://microsoftedge.microsoft.com/addons/detail/iikmkjmpaadaobahmlepeloendndfphd'
+      'https://microsoftedge.microsoft.com/addons/detail/iikmkjmpaadaobahmlepeloendndfphd',
+    addButton: 'インストール',
+    settings: 'edge://extensions/?id=iikmkjmpaadaobahmlepeloendndfphd',
+    devMode: '開発者モード'
   },
   firefox: {
     label: 'Firefox',
@@ -90,45 +99,33 @@ const listCss = css`
   line-height: 2;
 `;
 
-// 動画ページに出るバーの見本。画像だとスクリプトの変更に追従しにくいので、同じ見た目をCSSで描く
-const mockCss = css`
-  margin: 12px 0;
-  padding: 16px;
-  border-radius: 12px;
-  background: #0f0f0f;
-  color: #f1f1f1;
-  font-size: 13px;
+const shotCss = css`
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid rgba(128, 128, 128, 0.4);
+  border-radius: 8px;
+`;
 
-  .mock-title {
-    margin-bottom: 12px;
-    font-size: 18px;
-    font-weight: bold;
-  }
-  .mock-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 8px;
-  }
-  .mock-button {
-    height: 32px;
-    padding: 0 12px;
-    border-radius: 16px;
-    background: #555;
-    font-weight: 500;
-    line-height: 32px;
-    white-space: nowrap;
-  }
-  .mock-main {
-    background: #1668dc;
-    outline: 2px solid #ffd666;
-    outline-offset: 2px;
-  }
+const smallShotCss = css`
+  max-width: 360px;
+`;
+
+const stackCss = css`
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+`;
+
+const leadCss = css`
+  font-size: 16px;
 `;
 
 // スクリプト(1.7.0以降)がこのサイトで動いていると付く印
 const installedVersion = () => document.documentElement.dataset.ytlScript;
 
+// 済んだ手順は見出しだけにする
 const Step = (props: {
   number: number;
   title: string;
@@ -144,9 +141,26 @@ const Step = (props: {
         {props.title}
       </div>
     }
+    bodyStyle={props.done ? { display: 'none' } : undefined}
   >
-    {props.children}
+    <div className={stackCss}>{props.children}</div>
   </Card>
+);
+
+const Shot = (props: {
+  name: string;
+  alt: string;
+  width: number;
+  height: number;
+  small?: boolean;
+}) => (
+  <img
+    className={props.small ? `${shotCss} ${smallShotCss}` : shotCss}
+    src={`${IMG}${props.name}.webp`}
+    alt={props.alt}
+    width={props.width}
+    height={props.height}
+  />
 );
 
 const ExternalButton = (props: {
@@ -165,40 +179,19 @@ const ExternalButton = (props: {
   </Button>
 );
 
-const Permission = ({ browser }: { browser: Browser }) => {
-  if (browser === 'firefox') {
-    return <Text>Firefoxでは、この手順は要りません。次へ進んでください。</Text>;
-  }
-  const extensions = `${browser}://extensions`;
+const CopyButton = ({ text }: { text: string }) => {
   const copy = () =>
-    navigator.clipboard.writeText(extensions).then(
-      () => notification['success']({ message: 'コピーしました' }),
+    navigator.clipboard.writeText(text).then(
+      () =>
+        notification['success']({
+          message: 'コピーしました。アドレス欄に貼り付けてください'
+        }),
       () => notification['error']({ message: 'コピーできませんでした' })
     );
   return (
-    <Space direction="vertical" size="middle">
-      <Alert
-        type="warning"
-        showIcon
-        message="忘れると、スクリプトを入れてもボタンが出ません"
-      />
-      <ol className={listCss}>
-        <li>
-          ブラウザ右上のTampermonkeyのアイコンを<b>右クリック</b>
-          する（見えないときは、パズルのピースの形のアイコンを押すと出ます）
-        </li>
-        <li>「拡張機能を管理」を選ぶ</li>
-        <li>「ユーザー スクリプトを許可する」をオンにする</li>
-      </ol>
-      <Text type="secondary">
-        この項目が見つからないときは、アドレス欄に{' '}
-        <Text code>{extensions}</Text>
-        <Button size="small" onClick={copy}>
-          コピー
-        </Button>{' '}
-        を貼り付けて開き、「開発者モード」をオンにしてください。
-      </Text>
-    </Space>
+    <Button type="primary" size="large" onClick={copy}>
+      設定画面のアドレスをコピー
+    </Button>
   );
 };
 
@@ -207,6 +200,7 @@ const Guide = () => {
   const [browser, setBrowser] = useState<Browser>(
     isFirefox ? 'firefox' : isEdge ? 'edge' : 'chrome'
   );
+  const target = BROWSERS[browser];
   const version = installedVersion();
 
   useEffect(() => {
@@ -225,29 +219,13 @@ const Guide = () => {
           <Link to={process.env.PUBLIC_URL + '/'}>TOPに戻る</Link>
         </div>
 
-        <div>
-          <Title level={2}>YouTubeから、ボタン1つで動画を送る</Title>
-          <Paragraph>
-            みんなで見る部屋に、YouTubeのページから直接動画を入れられるようにする拡張です。URLをコピーして貼り付ける必要がなくなります。
-          </Paragraph>
-          <div
-            className={mockCss}
-            role="img"
-            aria-label="YouTubeの動画タイトルの下に「部屋に送る」ボタンが並んだ画面の見本"
-          >
-            <div className="mock-title">見たい動画のタイトル</div>
-            <div className="mock-row">
-              <span className="mock-button mock-main">➤ 部屋に送る</span>
-              <span className="mock-button">URLを隠す</span>
-              <span className="mock-button">詳細 ▼</span>
-              <span className="mock-button">⚙ 部屋 1224</span>
-            </div>
-            <div>▶ 再生中の動画 ／ 残り3本 ／ 今送ると約12分後(21:30頃)</div>
-          </div>
-          <Text type="secondary">
-            画面は見本です。YouTubeの動画ページで、タイトルの下に出ます。
-          </Text>
-        </div>
+        <Title level={2}>YouTubeから、ボタン1つで動画を送る</Title>
+        <Shot
+          name="send"
+          alt="YouTubeの動画タイトルの下に出る「部屋に送る」ボタン"
+          width={1799}
+          height={752}
+        />
 
         {isMobile && (
           <Alert
@@ -270,108 +248,143 @@ const Guide = () => {
             type="success"
             showIcon
             message={`スクリプトは入っています（バージョン ${version}）`}
-            description="準備はできています。YouTubeで動画を開いてみてください。"
           />
         )}
 
         <Step number={1} title="Tampermonkeyを入れる" done={!!version}>
-          <Space direction="vertical" size="middle">
-            <Text>
-              Tampermonkeyは、Webページに機能を足せるブラウザの拡張機能です。使っているブラウザを選んで、ストアから追加してください。
-            </Text>
-            <Radio.Group
-              value={browser}
-              onChange={(e) => setBrowser(e.target.value)}
-              optionType="button"
-              options={(Object.keys(BROWSERS) as Browser[]).map((b) => ({
-                label: BROWSERS[b].label,
-                value: b
-              }))}
+          <Radio.Group
+            value={browser}
+            onChange={(e) => setBrowser(e.target.value)}
+            optionType="button"
+            options={(Object.keys(BROWSERS) as Browser[]).map((b) => ({
+              label: BROWSERS[b].label,
+              value: b
+            }))}
+          />
+          <ExternalButton href={target.store} primary>
+            {target.label}用のストアを開く
+          </ExternalButton>
+          <Text className={leadCss}>
+            {target.addButton
+              ? `「${target.addButton}」を押し、確認が出たら追加する`
+              : 'ストアのページで追加する'}
+          </Text>
+          {browser === 'chrome' && (
+            <Shot
+              name="store-chrome"
+              alt="Chromeウェブストアの「Chrome に追加」ボタン"
+              width={1970}
+              height={550}
             />
-            <ExternalButton href={BROWSERS[browser].store} primary={!version}>
-              {BROWSERS[browser].label}用のストアを開く
-            </ExternalButton>
-          </Space>
+          )}
+          {browser === 'edge' && (
+            <Shot
+              name="store-edge"
+              alt="Edgeアドオンの「インストール」ボタン"
+              width={1970}
+              height={430}
+            />
+          )}
         </Step>
 
-        <Step number={2} title="スクリプトの実行を許可する" done={!!version}>
-          <Permission browser={browser} />
-        </Step>
-
-        <Step number={3} title="スクリプトを入れる" done={!!version}>
-          <Space direction="vertical" size="middle">
-            <Text>
-              下のボタンを押すとTampermonkeyの画面が開くので、「インストール」を押してください。
+        {target.settings && (
+          <Step
+            number={2}
+            title="「ユーザー スクリプトを許可する」をオンにする"
+            done={!!version}
+          >
+            <CopyButton text={target.settings} />
+            <Text className={leadCss}>
+              アドレス欄に貼り付けて開き、赤枠のスイッチをオンにする
             </Text>
-            <ExternalButton href={SCRIPT_URL} primary={!version}>
-              スクリプトを入れる
-            </ExternalButton>
-            <Text type="secondary">
-              文字だけのページが開いたときは、1のTampermonkeyがまだ入っていません。新しい版が出ると自動で更新されます。
-            </Text>
-          </Space>
-        </Step>
-
-        <Step number={4} title="確認して、送ってみる" done={!!version}>
-          <Space direction="vertical" size="middle">
-            {!version && (
-              <Space wrap>
-                <Button size="large" onClick={() => window.location.reload()}>
-                  入ったか確認する
-                </Button>
-                <Text type="secondary">
-                  ページを読み直し、入っていれば上に「スクリプトは入っています」と出ます。
-                </Text>
-              </Space>
+            {browser === 'chrome' ? (
+              <Shot
+                name="permission-chrome"
+                alt="Tampermonkeyの設定画面にある「ユーザー スクリプトを許可する」のスイッチ"
+                width={1356}
+                height={1200}
+              />
+            ) : (
+              <Shot
+                name="permission-edge"
+                alt="Tampermonkeyの設定画面にある「ユーザー スクリプトを許可する」のスイッチ"
+                width={1644}
+                height={916}
+              />
             )}
-            <ol className={listCss}>
-              <li>YouTubeで動画を開く（開いていたページは読み直す）</li>
-              <li>
-                タイトルの下の「⚙
-                部屋」が、送りたい部屋の番号になっているか見る。違うときは押して変える
-              </li>
-              <li>「➤ 部屋に送る」を押す</li>
-            </ol>
-            <Text type="secondary">
-              部屋の番号は、何もしなければその日の日付です（12月24日なら1224、1月5日なら105）。朝9時に切り替わります。
-            </Text>
-            <ExternalButton href="https://www.youtube.com/" primary={!!version}>
-              YouTubeを開く
-            </ExternalButton>
-          </Space>
+          </Step>
+        )}
+
+        <Step
+          number={target.settings ? 3 : 2}
+          title="スクリプトを入れる"
+          done={!!version}
+        >
+          <ExternalButton href={SCRIPT_URL} primary>
+            スクリプトを入れる
+          </ExternalButton>
+          <Text className={leadCss}>開いた画面で「インストール」を押す</Text>
+          <Shot
+            name="install"
+            alt="Tampermonkeyの画面の「インストール」ボタン"
+            width={1360}
+            height={1064}
+          />
+          <Button size="large" onClick={() => window.location.reload()}>
+            入ったか確認する
+          </Button>
         </Step>
 
-        <Card title="こんなこともできます">
-          <ul className={listCss}>
-            <li>
-              検索結果や関連動画のサムネイルにある「➤
-              部屋へ」で、動画を開かずに送る
-            </li>
-            <li>「詳細 ▼」で、タイトルや、流す範囲（開始・終了）を決める</li>
-            <li>
-              「URLを隠す」で、部屋の一覧に動画のURLを出さずに送る（タイトルは見えます）
-            </li>
-            <li>
-              部屋のページから、自分が送った動画を消す（同じブラウザで開いたとき）
-            </li>
-          </ul>
+        <Step number={target.settings ? 4 : 3} title="YouTubeで送ってみる">
+          <Text className={leadCss}>
+            動画を開いて「➤ 部屋に送る」を押すだけ。行き先は「⚙
+            部屋」の番号で、押すと変えられます。
+          </Text>
+          <ExternalButton href="https://www.youtube.com/" primary={!!version}>
+            YouTubeを開く
+          </ExternalButton>
+          <Text type="secondary">
+            番号は、何もしなければ今日の日付です（朝9時に切り替わります）。
+          </Text>
+        </Step>
+
+        <Card title="ほかにできること">
+          <div className={stackCss}>
+            <Text className={leadCss}>一覧から、動画を開かずに送る</Text>
+            <Shot
+              name="card"
+              alt="サムネイルの横に出る「部屋へ」ボタン"
+              width={708}
+              height={258}
+              small
+            />
+            <Text className={leadCss}>
+              「詳細」で、タイトルや流す範囲を決める
+            </Text>
+            <Shot
+              name="detail"
+              alt="タイトルと開始・終了の入力欄"
+              width={1799}
+              height={176}
+            />
+          </div>
         </Card>
 
         <Card title="ボタンが出ないとき">
           <ul className={listCss}>
             <li>YouTubeのページを読み直す</li>
-            {browser !== 'firefox' && (
+            {target.settings && (
               <li>
-                2の「ユーザー スクリプトを許可する」がオンになっているか見る
+                2のスイッチを確かめる（見つからなければ、拡張機能の画面の「
+                {target.devMode}」をオンにする）
               </li>
             )}
-            <li>
-              Tampermonkeyのアイコンを押し、「YouTube →
-              部屋に送る」がオンになっているか見る
-            </li>
           </ul>
         </Card>
 
+        <Text type="secondary">
+          画面の動画: Big Buck Bunny © Blender Foundation（CC BY 3.0）
+        </Text>
         <a href={README_URL} target="_blank" rel="noopener noreferrer">
           くわしい説明とソースコード（GitHub）
         </a>
