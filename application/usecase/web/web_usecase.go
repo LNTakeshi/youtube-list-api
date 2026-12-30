@@ -82,6 +82,13 @@ func RegisterUsecase(m *mux.Router, base *util.UsecaseBase, gcpConfig *gcpconfig
 	usecase.HandlerFunc = usecase.GetMasterKey
 	usecaseList = append(usecaseList, usecase)
 
+	// 口頭やVRChatで伝えやすい、紹介ページの短いURL。下の "/{Num}" より先に登録する
+	usecase = &Usecase{FuncName: "/guide", UsecaseBase: base}
+	usecase.HandlerFunc = func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/ytl/guide", http.StatusTemporaryRedirect)
+	}
+	usecaseList = append(usecaseList, usecase)
+
 	usecase = &Usecase{FuncName: "/{Num}", UsecaseBase: base}
 	usecase.HandlerFunc = func(w http.ResponseWriter, r *http.Request) {
 		vars := mux.Vars(r)

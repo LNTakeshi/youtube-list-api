@@ -349,6 +349,11 @@ const Room = () => {
             <Link to={process.env.PUBLIC_URL + '/'}>TOPに戻る</Link>
           </Col>
           <Col>
+            <Link to={process.env.PUBLIC_URL + '/guide'}>
+              YouTubeから送る拡張の使い方
+            </Link>
+          </Col>
+          <Col>
             <span hidden={!stop}>入力がないため読み込み停止中</span>
           </Col>
         </Row>

@@ -7,7 +7,7 @@ import { Content } from 'antd/lib/layout/layout';
 import Title from 'antd/lib/typography/Title';
 import React, { useContext } from 'react';
 import { isChrome, isChromium, isEdge } from 'react-device-detect';
-import { NavigateFunction, useNavigate } from 'react-router-dom';
+import { Link, NavigateFunction, useNavigate } from 'react-router-dom';
 import { ColorContext, ForceReloadContext } from './App';
 
 const contentCss = css`
@@ -76,6 +76,9 @@ const Home = () => {
             <a href="https://mega.nz/folder/s4hVgJAI#cMybu1vWcs1yU1oL-kgWfg">
               アプリのダウンロード
             </a>
+            <Link to={process.env.PUBLIC_URL + '/guide'}>
+              YouTubeから送る拡張の使い方
+            </Link>
           </Space>
         </Row>
         <Row gutter={16} className={padding}>

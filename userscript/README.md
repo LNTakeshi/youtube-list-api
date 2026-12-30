@@ -3,6 +3,8 @@
 YouTubeの検索結果・動画ページから、lntk.info/ytl の部屋へボタン1つで動画を送るスクリプトです。
 
 ## インストール
+画面つきの案内: https://lntk.info/guide
+
 1. ブラウザに [Tampermonkey](https://www.tampermonkey.net/) を入れる
 2. 次のリンクを開き、Tampermonkeyの画面で「インストール」を押す
    - [youtube-send-to-room.user.js](https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js)
