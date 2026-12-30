@@ -4,7 +4,7 @@
 // @homepageURL  https://github.com/LNTakeshi/youtube-list-api/tree/master/userscript
 // @updateURL    https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js
 // @downloadURL  https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js
-// @version      1.6.0
+// @version      1.7.0
 // @description  YouTubeの検索結果・動画ページから、lntk.info の部屋へ1押しで動画を送る
 // @match        https://www.youtube.com/*
 // @match        https://lntk.info/ytl/*
@@ -27,6 +27,7 @@
   const SHORT_SECONDS = 30; // この長さ以下の動画は、自分が続けて入れても確認しない
   const STATUS_INTERVAL = 30 * 1000; // 部屋の状況を読み直す間隔(部屋ページと同じ)
   const NAME_MAX = 20; // サーバーの上限(send.go)。超えると送信がエラーになる
+  const CLIP_SAFE_SECONDS = 5 * 60; // 途中から切り出すとき、この長さまでなら音ズレの心配がない(再生アプリは約5分以上だと再エンコードせずに切り出す)
   const TITLE_MAX = 90; // サーバーの上限は100文字。先頭に付ける[HIDDEN]の分を空けておく
   const API = 'https://lntk.info/youtube-list/api/youtubelist/';
 
@@ -34,6 +35,7 @@
   // スクリプト側のuuidを正とし、部屋ページのcookieに書き込む。
   // 部屋ページが最初のgetListを送る前に書く必要があるため、document-startで動かしている。
   if (location.hostname === 'lntk.info') {
+    document.documentElement.dataset.ytlScript = GM_info.script.version; // 紹介ページが、インストール済みかを見分けるための印
     const readCookie = () => {
       const m = document.cookie.match(/(?:^|;\s*)uuid=([^;]+)/);
       return m ? decodeURIComponent(m[1]) : '';
@@ -125,6 +127,23 @@
   const pad = (n) => String(n).padStart(2, '0');
   const toHms = (sec) => `${pad(Math.floor(sec / 3600))}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`;
   const toShort = (sec) => (sec >= 3600 ? toHms(sec) : `${Math.floor(sec / 60)}:${pad(sec % 60)}`);
+
+  // 途中から長く切り出すと音がズレることがあるので、そのときの注意文を返す。durationは動画の長さ(秒)で、不明ならnull
+  function clipWarning(startText, endText, duration) {
+    let start;
+    let end;
+    try {
+      start = parseTime(startText, '');
+      end = parseTime(endText, '');
+    } catch (_) {
+      return ''; // 入力の途中
+    }
+    if (!start || (end !== null && end <= start)) return '';
+    const to = Math.min(end === null ? Infinity : end, duration || Infinity); // 終了が動画より後なら、動画の最後まで
+    if (to - start <= CLIP_SAFE_SECONDS) return '';
+    const condition = to === Infinity ? '途中から流す長さが5分を超えると' : '途中から5分を超えて流すと';
+    return `⚠ ${condition}、音がズレることがあります。終了を ${toShort(start + CLIP_SAFE_SECONDS)} までにすると防げます`;
+  }
 
   // 入力中の文字がYouTubeのショートカットとして扱われるのを防ぐ
   function isolateKeys(root) {
@@ -275,7 +294,7 @@
 
   // ---- 入力フォーム(動画ページのバーと、一覧の「✎」で共用) ----
   // inBar: 動画ページのバー用。入力欄を折りたためるようにし、「今」ボタンを付ける
-  function buildForm({ getVideoId, inBar, onSent }) {
+  function buildForm({ getVideoId, getDuration, inBar, onSent }) {
     const title = el('input', { type: 'text', className: 'ytl-title', placeholder: 'タイトル(空欄なら自動)', maxLength: TITLE_MAX });
     const start = el('input', { type: 'text', className: 'ytl-time', placeholder: '最初' });
     const end = el('input', { type: 'text', className: 'ytl-time', placeholder: '最後' });
@@ -308,10 +327,20 @@
       toggle.textContent = fields.hidden ? `詳細${filled ? ' ●' : ''} ▼` : '詳細 ▲';
     }
 
+    // 折りたたんでいても気づけるよう、入力欄の外に出す
+    const warning = el('div', { className: 'ytl-warning', hidden: true });
+    function updateWarning() {
+      const text = clipWarning(start.value, end.value, getDuration());
+      if (warning.textContent !== text) warning.textContent = text;
+      warning.hidden = !text;
+    }
+    for (const input of [start, end]) input.addEventListener('input', updateWarning);
+
     const clear = () => {
       title.value = start.value = end.value = '';
       setHidden(false);
       updateToggle();
+      updateWarning();
     };
     setOpen(!inBar || GM_getValue('formOpen', false));
     clear();
@@ -324,6 +353,7 @@
         if (!video) return toast('再生位置を取得できませんでした', true);
         if (player.classList.contains('ad-showing')) return toast('広告の再生中は取得できません', true);
         input.value = toShort(Math.floor(video.currentTime));
+        updateWarning();
       },
     });
 
@@ -348,8 +378,8 @@
     fields.append(title, timeField('開始', start), timeField('終了', end));
     const actions = el('div', { className: 'ytl-actions' }, submit, hide, ...(inBar ? [toggle] : []));
     // バーでは、入力欄を開閉してもボタンの位置が動かないよう、ボタンを上に置く
-    const root = el('div', { className: 'ytl-form' }, ...(inBar ? [actions, fields] : [fields, actions]));
-    return { root, actions, clear };
+    const root = el('div', { className: 'ytl-form' }, ...(inBar ? [actions, fields, warning] : [fields, warning, actions]));
+    return { root, actions, clear, updateWarning };
   }
 
   // ---- ダイアログ ----
@@ -409,8 +439,8 @@
       el('div', { className: 'ytl-row' }, save, cancelButton()));
   }
 
-  function openDetail(videoId, videoTitle) {
-    const form = buildForm({ getVideoId: () => videoId, inBar: false, onSent: () => dialog.close() });
+  function openDetail(videoId, videoTitle, duration) {
+    const form = buildForm({ getVideoId: () => videoId, getDuration: () => duration, inBar: false, onSent: () => dialog.close() });
     const dialog = openDialog('部屋に送る', el('p', { textContent: videoTitle }), form.root,
       el('div', { className: 'ytl-row' }, cancelButton()));
   }
@@ -435,6 +465,15 @@
     return t ? t.textContent.trim() : '';
   }
 
+  // サムネイルに出ている動画の長さ(秒)。配信中などで読めなければnull
+  function cardDuration(card) {
+    for (const e of card.querySelectorAll('badge-shape, ytd-thumbnail-overlay-time-status-renderer #text')) {
+      const text = e.textContent.trim();
+      if (/^\d+(:\d{2}){1,2}$/.test(text)) return parseTime(text, '');
+    }
+    return null;
+  }
+
   function buildCardButtons(card) {
     const quick = el('button', {
       type: 'button', className: 'ytl-btn', textContent: '➤ 部屋へ', title: 'そのまま部屋に送る',
@@ -447,7 +486,7 @@
       type: 'button', className: 'ytl-btn ytl-sub', textContent: '✎', title: 'タイトル・開始終了位置を指定して送る',
       onclick: () => {
         const videoId = cardVideoId(card);
-        if (videoId) openDetail(videoId, cardTitle(card));
+        if (videoId) openDetail(videoId, cardTitle(card), cardDuration(card));
       },
     });
     const box = el('div', { className: 'ytl-card' }, quick, detail);
@@ -478,7 +517,13 @@
 
   // ---- 動画ページのバー ----
   const currentVideoId = () => videoIdFromUrl(location.href);
-  const form = buildForm({ getVideoId: currentVideoId, inBar: true });
+  // 広告の再生中は広告の長さになるので使わない
+  function currentDuration() {
+    const player = document.querySelector('#movie_player');
+    const video = player && !player.classList.contains('ad-showing') && player.querySelector('video');
+    return video && Number.isFinite(video.duration) ? Math.floor(video.duration) : null;
+  }
+  const form = buildForm({ getVideoId: currentVideoId, getDuration: currentDuration, inBar: true });
   const settingsButton = el('button', { type: 'button', className: 'ytl-btn ytl-sub', title: '部屋ID・名前の設定', onclick: openSettings });
   form.actions.append(settingsButton);
   // 送り先は自動で変わるので、常に見えるようにしておく
@@ -570,6 +615,8 @@
     .ytl-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
     .ytl-dialog label.ytl-check { flex-direction: row; align-items: center; gap: 8px; }
     .ytl-dialog .ytl-check input { width: 16px; height: 16px; margin: 0; }
+    .ytl-warning { line-height: 1.5; padding: 6px 10px; border-radius: 6px; background: #7c4a03; color: #fff; }
+    .ytl-warning[hidden] { display: none; }
     .ytl-status { line-height: 1.5; overflow-wrap: anywhere; }
     .ytl-status[hidden] { display: none; }
     #ytl-toast { display: none; position: fixed; left: 50%; top: 72px; transform: translateX(-50%); z-index: 9999; padding: 12px 20px;
@@ -583,6 +630,7 @@
     if (document.hidden) return;
     updateRoomLabel();
     placeBar();
+    form.updateWarning(); // 動画の長さは、広告が終わるまで分からないことがある
     if (bar.isConnected && (Date.now() - statusAt >= STATUS_INTERVAL || getRoomId() !== statusRoomId)) refreshStatus();
     scanCards();
   };
