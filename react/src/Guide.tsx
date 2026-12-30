@@ -205,7 +205,7 @@ const Guide = () => {
 
   useEffect(() => {
     const before = document.title;
-    document.title = 'YouTubeから部屋に動画を送る - 使い方';
+    document.title = 'Youtube動画の送信方法';
     return () => {
       document.title = before;
     };
@@ -219,7 +219,7 @@ const Guide = () => {
           <Link to={process.env.PUBLIC_URL + '/'}>TOPに戻る</Link>
         </div>
 
-        <Title level={2}>YouTubeから、ボタン1つで動画を送る</Title>
+        <Title level={2}>Youtube動画の送信方法</Title>
         <Shot
           name="send"
           alt="YouTubeの動画タイトルの下に出る「部屋に送る」ボタン"
@@ -380,6 +380,30 @@ const Guide = () => {
               </li>
             )}
           </ul>
+        </Card>
+
+        <Card title="YouTube以外の動画を送る">
+          <div className={stackCss}>
+            <Text className={leadCss}>
+              部屋のページで、URLを貼り付けて「送信」を押す（スマホでも送れます）
+            </Text>
+            <Shot
+              name="room"
+              alt="部屋のページのURL欄と「送信」ボタン"
+              width={1664}
+              height={332}
+            />
+            <Link to={process.env.PUBLIC_URL + '/'}>
+              <Button size="large">TOPで部屋IDを入れて入室する</Button>
+            </Link>
+            <Text className={leadCss}>送れるもの</Text>
+            <ul className={listCss}>
+              <li>ニコニコ動画</li>
+              <li>X（Twitter）・Blueskyの動画つき投稿</li>
+              <li>SoundCloud</li>
+              <li>Spotify（再生アプリでSpotifyにログインしているときだけ）</li>
+            </ul>
+          </div>
         </Card>
 
         <Text type="secondary">
