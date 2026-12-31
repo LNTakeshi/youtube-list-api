@@ -51,7 +51,7 @@ Go、React(craco)、Firestore、Redis、Cloud Run。
 - `master` にプッシュすると公開される。直したら `@version` を上げる(上げないと利用者に自動更新が届かない)。
 - YouTubeはTrusted Typesで `innerHTML` を禁止しているので、要素は `el()` で組み立てる。
 - YouTubeは一覧のカード要素を別の動画に使い回すので、動画IDを要素に保存しない。
-- 部屋IDは日本時間の日付(1月5日は `105`)で、朝9時に切り替わる。日付を跨いで集まるためなので、0時に変えない。
+- 部屋IDは日本時間の日付(1月5日は `0105`。`105` とは別の部屋になる)で、朝9時に切り替わる。日付を跨いで集まるためなので、0時に変えない。
 - 確認: `node --check userscript/youtube-send-to-room.user.js` のあと、実際のYouTubeのページで動かし、テスト用の部屋に送る。
 
 ## 書き方

@@ -9,7 +9,7 @@ YouTubeの検索結果・動画ページから、lntk.info/ytl の部屋へボ�
 2. 次のリンクを開き、Tampermonkeyの画面で「インストール」を押す
    - [youtube-send-to-room.user.js](https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js)
 
-送り先は、何も設定しなければその日の日付の部屋(12月24日なら `1224`、1月5日なら `105`)になります。
+送り先は、何も設定しなければその日の日付の部屋(12月24日なら `1224`、1月5日なら `0105`)になります。
 
 新しい版を公開すると、Tampermonkeyが自動で更新します。
 

@@ -4,7 +4,7 @@
 // @homepageURL  https://github.com/LNTakeshi/youtube-list-api/tree/master/userscript
 // @updateURL    https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js
 // @downloadURL  https://raw.githubusercontent.com/LNTakeshi/youtube-list-api/master/userscript/youtube-send-to-room.user.js
-// @version      1.7.0
+// @version      1.7.1
 // @description  YouTubeの検索結果・動画ページから、lntk.info の部屋へ1押しで動画を送る
 // @match        https://www.youtube.com/*
 // @match        https://lntk.info/ytl/*
@@ -74,10 +74,10 @@
   function main() {
 
   // ---- 設定 ----
-  // 日付の部屋ID(1月5日なら105、12月24日なら1224)。PCの時間帯によらず日本時間で決める
+  // 日付の部屋ID(1月5日なら0105、12月24日なら1224)。PCの時間帯によらず日本時間で決める
   function dateRoomId() {
     const d = new Date(Date.now() + (9 - DAY_START_HOUR) * 60 * 60 * 1000);
-    return `${d.getUTCMonth() + 1}${pad(d.getUTCDate())}`;
+    return `${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}`;
   }
 
   // ⚙で指定された部屋ID。未指定・期限切れなら空(期限を持たない1.2.0以前の設定も期限切れとして扱う)
